@@ -13,7 +13,7 @@ const SECTION_ORDER = [
 ];
 
 const SECTION_LABELS = {
-  city: "城市概况",
+  city: "城市资料",
   platform: "平台背景",
   position: "岗位定位",
   requirements: "任职要求",
@@ -24,6 +24,29 @@ const SECTION_LABELS = {
 };
 
 const POSITION_PUBLIC_FIELDS = ["headcount", "direction", "recruitmentBackground", "positionSummary"];
+const BRIEF_FIELDS = [
+  { key: "briefSummary", label: "一句话定性", placeholder: "一句话讲清招什么人，以及最关键的方向要求。" },
+  { key: "briefHighlights", label: "核心亮点", placeholder: "写已核实的平台亮点和本岗机会；内部判断与对外说法分开。" },
+  { key: "briefAudience", label: "适合挖谁", placeholder: "写优先沟通的人选画像，不把偏好当硬条件。" },
+  { key: "briefVerification", label: "沟通与核实重点", placeholder: "简要提示可协商空间和最需要确认的问题。" },
+];
+const BRIEF_REFERENCE_FIELDS = [
+  { key: "briefPlatform", label: "医院与科室精简档案" },
+  { key: "briefTerms", label: "岗位与协商空间" },
+  { key: "briefSources", label: "待向院方核实与来源" },
+];
+const WECHAT_FIELDS = [
+  { key: "communicationWechatShort", label: "微信破冰短版（150字内）", placeholder: "写可直接发给医生的纯文本。仅使用可对外沟通的已核实信息。" },
+  { key: "communicationWechatLong", label: "微信详版", placeholder: "重点说明平台、临床方向和可讨论的建科空间。" },
+];
+const CITY_PRESENTATION_FIELDS = [
+  { key: "briefCommute", label: "区域与通勤圈" },
+  { key: "briefMedical", label: "本地医疗生态位" },
+  { key: "briefFamily", label: "安家与子女教育" },
+  { key: "briefCost", label: "生活成本与节奏" },
+  { key: "briefSettlement", label: "配偶发展与城市印象" },
+];
+const CITY_PRESENTATION_KEYS = new Set(CITY_PRESENTATION_FIELDS.map(({ key }) => key));
 const COMMUNICATION_FIELDS = [
   { key: "communicationFirstContact", label: "首次联系", placeholder: "可复用的首次联系正文；称呼等个性化内容使用占位符。" },
   { key: "communicationReply", label: "对方仅回复 OK", placeholder: "情景话术：仅收到 OK 时如何继续。不将收悉视为有意向或已约电话。" },
@@ -33,7 +56,8 @@ const COMMUNICATION_FIELDS = [
   { key: "communicationNotes", label: "核实清单", placeholder: "需要向院方确认的问题、使用边界及来源日期。" },
   { key: "communicationSentExample", label: "已发送示例", placeholder: "仅保存实际已发送的原文，注明发送日期和场景；更新通用话术时保留原文。" },
 ];
-const COMMUNICATION_KEYS = ["communicationVersion", ...COMMUNICATION_FIELDS.map((field) => field.key)];
+const COMMUNICATION_KEYS = ["communicationVersion", ...[...WECHAT_FIELDS, ...COMMUNICATION_FIELDS].map((field) => field.key)];
+const POSITION_EDITOR_FIELDS = [...POSITION_PUBLIC_FIELDS, ...[...BRIEF_FIELDS, ...BRIEF_REFERENCE_FIELDS].map((field) => field.key)];
 
 const SHARED_HOSPITAL_FIELDS = [
   "hospitalNature", "grade", "hospitalType", "affiliation", "history", "campuses",
@@ -195,7 +219,7 @@ function cityProvince(city) {
 }
 
 function cityProfileScore(job) {
-  return Object.values(job?.sections?.city || {}).filter((value) => String(value || "").trim()).length;
+  return Object.entries(job?.sections?.city || {}).filter(([key, value]) => !CITY_PRESENTATION_KEYS.has(key) && isNonBlank(value)).length;
 }
 
 function cityProfileJobs(city, jobs = state.data.jobs) {
@@ -530,7 +554,7 @@ function emptySections() {
       direction: "",
       recruitmentBackground: "",
       positionSummary: "",
-      ...Object.fromEntries(COMMUNICATION_KEYS.map((key) => [key, ""])),
+      ...Object.fromEntries(["communicationVersion", ...COMMUNICATION_FIELDS.map(({ key }) => key)].map((key) => [key, ""])),
     },
     requirements: {
       direction: "",
@@ -750,7 +774,7 @@ function sectionHasContent(job, key) {
 function clearJobSection(job, key) {
   if (["communication", "position"].includes(key)) {
     if (!job.sections.position) job.sections.position = {};
-    const fields = key === "communication" ? COMMUNICATION_KEYS : POSITION_PUBLIC_FIELDS;
+    const fields = key === "communication" ? COMMUNICATION_KEYS : POSITION_EDITOR_FIELDS;
     fields.forEach((field) => { job.sections.position[field] = ""; });
     return;
   }
@@ -759,6 +783,7 @@ function clearJobSection(job, key) {
 
 function sectionState(job, key) {
   if (key === "application") return "固定内容";
+  if (key === "position") return POSITION_EDITOR_FIELDS.some((field) => isNonBlank(job.sections?.position?.[field])) ? "有内容" : "空";
   if (key === "platform") {
     const platform = job.sections?.platform || {};
     const hasHospitalProfile = SHARED_HOSPITAL_FIELDS.some((field) => isNonBlank(platform[field]));
@@ -1275,6 +1300,7 @@ function renderEditor() {
 function editorHint(section) {
   if (section === "application") return "从个人设置自动带入";
   if (section === "communication") return "仅内部沟通参考 · 按当前岗位保存";
+  if (section === "position") return "首屏简报与原有岗位定位分别维护";
   if (["position", "compensation", "policy"].includes(section)) return "以自由文字补充为主";
   return "资料框架，可直接补充";
 }
@@ -1282,22 +1308,27 @@ function editorHint(section) {
 function editorField(job, path, label, placeholder = "", options = {}) {
   const value = valueAt(job, path);
   const className = options.span ? "field-group span-2" : "field-group";
+  const id = `field-${escapeHTML(path.replaceAll(".", "-"))}`;
   if (options.textarea) {
-    return `<div class="${className}"><label>${label}</label><textarea class="field-textarea" data-field="${path}" placeholder="${escapeHTML(placeholder)}">${escapeHTML(value)}</textarea></div>`;
+    return `<div class="${className}"><label for="${id}">${label}</label><textarea class="field-textarea" id="${id}" data-field="${path}" placeholder="${escapeHTML(placeholder)}">${escapeHTML(value)}</textarea></div>`;
   }
-  return `<div class="${className}"><label>${label}</label><input class="field-input" data-field="${path}" value="${escapeHTML(value)}" placeholder="${escapeHTML(placeholder)}"></div>`;
+  return `<div class="${className}"><label for="${id}">${label}</label><input class="field-input" id="${id}" data-field="${path}" value="${escapeHTML(value)}" placeholder="${escapeHTML(placeholder)}"></div>`;
 }
 
 function renderEditorSection(job, section) {
   if (section === "communication") {
     return `<div class="editor-intro"><h2>沟通话术</h2><p>按当前岗位维护通用话术，并保留实际已发送示例。仅内部沟通参考，不进入“复制介绍”或 Word 导出；话术内容不代表真实沟通结果。</p></div><div class="editor-fields">
+      ${WECHAT_FIELDS.map((field) => editorField(job, `sections.position.${field.key}`, field.label, field.placeholder, { textarea: true, span: true })).join("")}
+      <h3 class="editor-group-title span-2">原有沟通话术</h3>
       ${editorField(job, "sections.position.communicationVersion", "更新时间 / 版本", "例如：2026-11-27 v1", { span: true })}
       ${COMMUNICATION_FIELDS.map((field) => editorField(job, `sections.position.${field.key}`, field.label, field.placeholder, { textarea: true, span: true })).join("")}
     </div>`;
   }
 
   if (section === "city") {
-    return `<div class="editor-intro"><h2>城市概况</h2><p>城市数据适合结构化展示，可由 Codex 联网核实后补充并人工确认。</p></div><div class="editor-fields">
+    return `<div class="editor-intro"><h2>城市资料</h2><p>五项精简内容和原始资料分开保存，同城岗位共用。未核实的安家与入学政策请标明口径。</p></div><div class="editor-fields">
+      ${CITY_PRESENTATION_FIELDS.map((field) => editorField(job, `sections.city.${field.key}`, field.label, "填写已知内容，可分行。缺少口径可以留空。", { textarea: true, span: true })).join("")}
+      <h3 class="editor-group-title span-2">原始公报备查</h3>
       ${editorField(job, "sections.city.cityPosition", "城市定位")}
       ${editorField(job, "sections.city.population", "常住人口及年份")}
       ${editorField(job, "sections.city.gdp", "GDP及年份")}
@@ -1353,7 +1384,9 @@ function renderEditorSection(job, section) {
   }
 
   if (section === "position") {
-    return `<div class="editor-intro"><h2>岗位定位</h2><p>不拆分过细，直接补充招聘原因、岗位定位和希望引进的人选。</p></div><div class="editor-fields">
+    return `<div class="editor-intro"><h2>30秒作战简报</h2><p>简报仅本岗使用。微信短版及详版在「沟通话术」编辑；以下精简内容不改动原岗位条件。</p></div><div class="editor-fields">
+      ${[...BRIEF_FIELDS, ...BRIEF_REFERENCE_FIELDS].map((field) => editorField(job, `sections.position.${field.key}`, field.label, field.placeholder, { textarea: true, span: true })).join("")}
+      <h3 class="editor-group-title span-2">原有岗位定位</h3>
       ${editorField(job, "sections.position.headcount", "招聘人数")}
       ${editorField(job, "sections.position.direction", "主要专业方向")}
       ${editorField(job, "sections.position.recruitmentBackground", "招聘背景及原因", "例如：现有科室处于什么阶段，为什么需要引进人才", { textarea: true, span: true })}
@@ -1405,6 +1438,13 @@ function renderEditorSection(job, section) {
 
 function saveWorkingJob() {
   const job = clone(state.workingJob);
+  if ([...String(job.sections?.position?.communicationWechatShort || "").trim()].length > AI_WECHAT_SHORT_LIMIT) {
+    state.editorSection = "communication";
+    renderEditor();
+    document.getElementById("field-sections-position-communicationWechatShort")?.focus();
+    showToast(`微信破冰短版请精简至${AI_WECHAT_SHORT_LIMIT}字以内`);
+    return;
+  }
   const previousJob = state.data.jobs.find((item) => item.id === job.id) || null;
   synchronizeDepartmentName(job);
   job.city = canonicalCityName(job.city);
@@ -1425,16 +1465,15 @@ function saveWorkingJob() {
 function renderJobDetail(id) {
   const job = state.data.jobs.find((item) => item.id === id);
   if (!job) return navigate("jobs");
-  const visibleSections = SECTION_ORDER.filter((key) => key === "application" || sectionHasContent(job, key));
-  const metrics = [
-    [job.sections.platform.grade, "医院等级"],
-    [job.sections.platform.beds, "医院床位"],
-    [job.sections.platform.staff, "医院职工"],
-    [job.sections.platform.team, "科室团队"],
-  ].filter(([value]) => value);
+  const position = job.sections?.position || {};
+  const visibleSections = SECTION_ORDER.filter((key) => key === "application" || sectionHasContent(job, key)
+    || (key === "city" && isNonBlank(job.city))
+    || (key === "platform" && isNonBlank(position.briefPlatform))
+    || (key === "position" && isNonBlank(position.briefTerms)));
+  const referenceSections = [...visibleSections.map((key) => [key, key === "platform" ? "医院与科室" : SECTION_LABELS[key]]), ["verification", "核验与溯源"]];
 
   page(`
-    <div class="detail-toolbar">
+    <div class="detail-toolbar job-brief-toolbar">
       <div class="detail-meta">
         <button class="quiet-button" type="button" data-action="go-jobs">← 返回资料库</button>
         <span>最近更新：${escapeHTML(job.updatedAt)}</span>
@@ -1450,24 +1489,90 @@ function renderJobDetail(id) {
 
     ${job.status === "archived" ? `<div class="archive-notice"><strong>该岗位已停止招聘</strong><span>资料仍然保留，可随时恢复招聘或作为以后同类岗位的参考。</span></div>` : ""}
 
-    <div class="detail-layout">
-      <nav class="surface detail-index" aria-label="岗位资料目录">
-        ${visibleSections.map((key, index) => `<a href="#section-${key}" data-anchor="section-${key}">${String(index + 1).padStart(2, "0")}　${SECTION_LABELS[key]}</a>`).join("")}
-      </nav>
-
-      <article class="surface job-document">
-        <header class="document-hero">
-          <div class="document-kicker">${escapeHTML(job.city)} · 医疗临床岗位资料</div>
-          <h1>${escapeHTML(job.organization)}</h1>
-          <div class="document-role">${escapeHTML([job.department, job.role, job.campus].filter(Boolean).join("｜"))}</div>
-          ${metrics.length ? `<div class="metric-grid">${metrics.map(([value, label]) => `<div class="metric-tile"><strong>${escapeHTML(value)}</strong><span>${label}</span></div>`).join("")}</div>` : ""}
-        </header>
-        <div class="document-content">
+    <article class="surface job-document job-brief-document">
+      <header class="document-hero job-brief-hero">
+        <div class="document-kicker">${escapeHTML(job.city)} · 岗位资料</div>
+        <h1>${escapeHTML(job.organization)}</h1>
+        <div class="document-role">${escapeHTML([job.department && !String(job.role || "").includes(job.department) && job.department, job.role, job.campus].filter(Boolean).join("｜"))}</div>
+      </header>
+      <div class="document-content">
+        ${renderJobBrief(job)}
+        <div class="job-reference">
+          <div class="job-reference-heading">
+            <h2>完整资料</h2>
+            <nav class="job-reference-nav" aria-label="岗位资料目录">${referenceSections.map(([key, label]) => `<a href="#section-${key}" data-anchor="section-${key}">${label}</a>`).join("")}</nav>
+          </div>
           ${renderDetailSections(job, visibleSections)}
+          ${renderJobVerification(job)}
         </div>
-      </article>
-    </div>
+      </div>
+    </article>
   `);
+}
+
+function conciseExistingText(value, limit = 90) {
+  const line = String(value || "").trim().split(/\n+/).find(Boolean) || "";
+  if (!line || /https?:\/\//i.test(line) || /^(?:来源|核验|统计公报|客户原话)/.test(line)) return "";
+  if ([...line].length <= limit) return line;
+  const sentence = line.match(/^.*?[。！？]/)?.[0] || "";
+  return [...sentence].length <= limit ? sentence : "";
+}
+
+function wechatCopyText(job, key) {
+  const value = String(job.sections?.position?.[key] || "").trim();
+  return key === "communicationWechatShort" && [...value].length > AI_WECHAT_SHORT_LIMIT ? "" : value;
+}
+
+function renderJobBrief(job) {
+  const position = job.sections?.position || {};
+  const direction = conciseExistingText(position.direction, 48);
+  const fallbacks = {
+    briefSummary: [job.role || job.department, direction && direction !== job.role ? direction : ""].filter(Boolean).join(" · "),
+    briefHighlights: conciseExistingText(position.recruitmentBackground) || conciseExistingText(job.sections?.platform?.platformAttractiveness),
+    briefAudience: conciseExistingText(position.positionSummary),
+  };
+  const shortText = wechatCopyText(job, "communicationWechatShort");
+  const longText = wechatCopyText(job, "communicationWechatLong");
+  const id = escapeHTML(job.id);
+
+  return `<section class="job-brief" id="section-brief" aria-labelledby="job-brief-title">
+    <div class="job-brief-heading">
+      <h2 id="job-brief-title">30秒作战简报</h2>
+      <button class="primary-button wechat-quick-copy" type="button" data-action="copy-wechat-short" data-id="${id}" ${shortText ? "" : 'disabled aria-describedby="wechat-copy-help"'}>一键复制微信话术</button>
+    </div>
+    <div class="job-brief-grid">
+      <dl class="job-brief-points">${BRIEF_FIELDS.map(({ key, label }) => {
+        const text = key === "briefVerification"
+          ? conciseExistingText(position[key], 120) || "完整问题见「核验与溯源」。"
+          : String(position[key] || "").trim() || fallbacks[key] || "待补充";
+        return `<div><dt>${label}</dt><dd>${escapeHTML(text)}</dd></div>`;
+      }).join("")}</dl>
+      <section class="job-wechat-card" aria-labelledby="job-wechat-title">
+        <div class="job-wechat-heading"><h3 id="job-wechat-title">微信破冰 · 短版</h3><span>${shortText ? `${[...shortText].length}字` : "150字内"}</span></div>
+        ${shortText ? `<p class="wechat-text">${escapeHTML(shortText)}</p>` : `<p class="wechat-text" id="wechat-copy-help">${isNonBlank(position.communicationWechatShort) ? "短版超过150字，请精简后再复制。" : "此岗还没有微信短版。可在「编辑资料 → 沟通话术」补充，或用「AI更新」起草。"}</p>`}
+        ${longText ? `<details class="wechat-long"><summary>展开微信详版</summary><p class="wechat-text">${escapeHTML(longText)}</p><button class="secondary-button compact-button" type="button" data-action="copy-wechat-long" data-id="${id}">复制详版</button></details>` : ""}
+      </section>
+    </div>
+  </section>`;
+}
+
+function detailFold(title, markup, options = {}) {
+  const id = options.id ? ` id="${escapeHTML(options.id)}"` : "";
+  return `<details class="job-reference-fold${options.nested ? " job-reference-fold-nested" : ""}"${id}>
+    <summary><span>${title}</span></summary><div class="job-reference-body">${markup}</div>
+  </details>`;
+}
+
+function renderJobVerification(job) {
+  const position = job.sections?.position || {};
+  const parts = [
+    ["沟通与核实重点", position.briefVerification],
+    ["待向院方核实与来源", position.briefSources],
+    ["客户需求原文", job.sourceBrief],
+  ].filter(([, value]) => isNonBlank(value));
+  const markup = parts.length ? parts.map(([label, value]) => insightPanel(label, value)).join("")
+    : `<p class="data-note">暂无单独记录的核验资料；如原档案中标有来源，可展开对应栏目查看。</p>`;
+  return detailFold("核验与溯源", markup, { id: "section-verification" });
 }
 
 function sectionTitle(number, title) {
@@ -1479,49 +1584,67 @@ function factItem(label, value) {
   return `<div class="fact-item"><span>${escapeHTML(label)}</span><strong>${escapeHTML(value)}</strong></div>`;
 }
 
+function renderCityBrief(city, platform, cityName) {
+  const groups = globalThis.JobMaterialsCityBrief.getCityBriefGroups(city, platform, {
+    city: cityName, province: cityProvince(cityName),
+  });
+  return `<div class="city-brief-grid">${groups.map(({ title, lines }) => `<section class="city-brief-item">
+    <h3>${escapeHTML(title)}</h3>
+    ${lines.length ? lines.map((line) => `<p>${escapeHTML(line)}</p>`).join("") : `<p class="city-brief-empty">暂无资料，待核实。</p>`}
+  </section>`).join("")}</div>`;
+}
+
+function renderCityArchive(city) {
+  const facts = [
+    ["城市定位", city.cityPosition], ["常住人口", city.population], ["GDP", city.gdp],
+    ["经济排名", city.gdpRank], ["人均GDP", city.perCapitaGdp], ["人均可支配收入", city.disposableIncome],
+    ["经济和产业特点", city.economy], ["教育资源", city.education], ["医疗资源", city.medical],
+    ["区位与交通", city.transport], ["住房价格", city.housingPrice],
+  ].map(([label, value]) => factItem(label, value)).join("");
+  const paragraphs = [
+    ["城市综合介绍", city.summary], ["医疗竞争情况", city.medicalCompetition],
+    ["住房成本对比", city.housingComparison], ["猎头解读", city.attractiveness],
+  ].map(([label, value]) => insightPanel(label, value)).join("");
+  return facts || paragraphs ? detailFold("原始公报备查", `${facts ? `<div class="fact-grid">${facts}</div>` : ""}${paragraphs}`, { nested: true }) : "";
+}
+
 function renderDetailSections(job, visibleSections) {
-  return visibleSections.map((key, index) => {
+  const position = job.sections.position || {};
+  return visibleSections.map((key) => {
+    const fold = (content, title = SECTION_LABELS[key]) => detailFold(title, content, { id: `section-${key}` });
     if (key === "communication") {
-      const position = job.sections.position || {};
       const version = String(position.communicationVersion || "").trim();
       const items = COMMUNICATION_FIELDS.filter((field) => isNonBlank(position[field.key]));
-      return `<section class="document-section communication-section" id="section-communication">
-        ${sectionTitle(index + 1, SECTION_LABELS[key])}
+      return fold(`
         <div class="communication-notice"><strong>仅内部沟通参考</strong><span>逐项展开、复制使用；情景模板不代表真实沟通结果。${version ? `　版本：${escapeHTML(version)}` : ""}</span></div>
-        <div class="communication-list">${items.map((field) => `<details class="communication-item">
+        ${items.length ? `<div class="communication-list">${items.map((field) => `<details class="communication-item">
           <summary>${escapeHTML(field.label)}</summary>
           <div class="communication-item-body"><p>${escapeHTML(position[field.key])}</p><button class="secondary-button compact-button" type="button" data-action="copy-communication" data-id="${escapeHTML(job.id)}" data-field="${field.key}" aria-label="复制${escapeHTML(field.label)}">复制本条</button></div>
-        </details>`).join("")}</div>
-      </section>`;
+        </details>`).join("")}</div>` : `<p class="data-note">微信短版和详版在首屏查看。</p>`}`);
     }
     const section = job.sections[key] || {};
     if (key === "city") {
-      const facts = [
-        ["城市定位", section.cityPosition], ["常住人口", section.population], ["GDP", section.gdp],
-        ["经济排名", section.gdpRank], ["人均GDP", section.perCapitaGdp], ["人均可支配收入", section.disposableIncome],
-        ["经济特点", section.economy], ["教育资源", section.education], ["医疗资源", section.medical], ["交通", section.transport],
-        ["住房价格", section.housingPrice],
-      ];
-      const text = [section.summary, section.medicalCompetition, section.housingComparison, section.attractiveness].filter(Boolean).join("\n\n");
-      return `<section class="document-section" id="section-city">${sectionTitle(index + 1, SECTION_LABELS[key])}<div class="fact-grid">${facts.map(([label, value]) => factItem(label, value)).join("")}</div>${text ? `<p>${escapeHTML(text)}</p>` : ""}</section>`;
+      return fold(renderCityBrief(section, job.sections.platform, job.city) + renderCityArchive(section), "城市资料");
     }
     if (key === "platform") {
       const facts = [
         ["医院性质", section.hospitalNature], ["医院等级", section.grade], ["大学属性", section.affiliation],
+        ["医院类型", section.hospitalType], ["医院历史", section.history],
         ["院区", section.campuses], ["工作地址", section.address], ["周边交通", section.transit],
-        ["城市区位", section.locationPosition], ["高铁/机场通达", section.campusAccess],
-        ["床位体量定位", section.bedRank],
+        ["城市区位", section.locationPosition], ["高铁/机场通达", section.campusAccess], ["公共交通", section.publicTransit],
+        ["医院床位", section.beds], ["床位体量定位", section.bedRank], ["医院职工", section.staff],
+        ["医院业务量", section.visits], ["医院绩效", section.performance], ["医院科研教学", section.research],
         ...DEPARTMENT_PROFILE_FIELDS
           .filter((field) => field !== "departmentSummary")
           .map((field) => [DEPARTMENT_PROFILE_LABELS[field], section[field]]),
       ];
       const text = [section.hospitalSummary, section.scaleComparison, section.platformAttractiveness, section.departmentSummary].filter(Boolean).join("\n\n");
-      return `<section class="document-section" id="section-platform">${sectionTitle(index + 1, SECTION_LABELS[key])}<div class="fact-grid">${facts.map(([label, value]) => factItem(label, value)).join("")}</div>${text ? `<p>${escapeHTML(text)}</p>` : ""}</section>`;
+      return fold(`${insightPanel("精简档案", position.briefPlatform)}<div class="fact-grid">${facts.map(([label, value]) => factItem(label, value)).join("")}</div>${text ? `<p>${escapeHTML(text)}</p>` : ""}`, "医院与科室");
     }
     if (key === "position") {
       const facts = [["招聘人数", section.headcount], ["主要方向", section.direction]];
       const text = [section.recruitmentBackground, section.positionSummary].filter(Boolean).join("\n\n");
-      return `<section class="document-section" id="section-position">${sectionTitle(index + 1, SECTION_LABELS[key])}<div class="fact-grid">${facts.map(([label, value]) => factItem(label, value)).join("")}</div>${text ? `<p>${escapeHTML(text)}</p>` : ""}</section>`;
+      return fold(`${insightPanel("岗位与协商空间", position.briefTerms)}<div class="fact-grid">${facts.map(([label, value]) => factItem(label, value)).join("")}</div>${text ? `<p>${escapeHTML(text)}</p>` : ""}`);
     }
     if (key === "requirements") {
       const fields = [
@@ -1531,17 +1654,17 @@ function renderDetailSections(job, visibleSections) {
         ["学科建设", section.disciplineExperience], ["临床技术", section.clinicalSkills],
         ["科研要求", section.research], ["教学要求", section.teaching], ["其他条件", section.other],
       ];
-      return `<section class="document-section" id="section-requirements">${sectionTitle(index + 1, SECTION_LABELS[key])}<div class="fact-grid">${fields.map(([label, value]) => factItem(label, value)).join("")}</div></section>`;
+      return fold(`<div class="fact-grid">${fields.map(([label, value]) => factItem(label, value)).join("")}</div>`);
     }
     if (key === "compensation") {
       const text = [section.salaryEmployment, section.developmentSupport].filter(Boolean).join("\n\n");
-      return `<section class="document-section" id="section-compensation">${sectionTitle(index + 1, SECTION_LABELS[key])}<p>${escapeHTML(text)}</p></section>`;
+      return fold(`<p>${escapeHTML(text)}</p>`);
     }
     if (key === "policy") {
-      return `<section class="document-section" id="section-policy">${sectionTitle(index + 1, SECTION_LABELS[key])}<p>${escapeHTML(section.text)}</p></section>`;
+      return fold(`<p>${escapeHTML(section.text)}</p>`);
     }
     const settings = state.data.settings;
-    return `<section class="document-section" id="section-application">${sectionTitle(index + 1, SECTION_LABELS[key])}<p>${escapeHTML(settings.applicationFlow)}</p><div class="contact-panel">${escapeHTML(settings.consultantTitle)}：${escapeHTML(settings.consultantName)}　｜　${escapeHTML(settings.phone)}　｜　微信：${escapeHTML(settings.wechat)}</div></section>`;
+    return fold(`<p>${escapeHTML(settings.applicationFlow)}</p><div class="contact-panel">${escapeHTML(settings.consultantTitle)}：${escapeHTML(settings.consultantName)}　｜　${escapeHTML(settings.phone)}　｜　微信：${escapeHTML(settings.wechat)}</div>`);
   }).join("");
 }
 
@@ -1599,10 +1722,6 @@ function referenceDetailPage({ backAction, backLabel, actions = "", kicker, titl
   `);
 }
 
-function cityHousingComparison(description) {
-  return description ? `<p class="comparison-copy">${escapeHTML(description)}</p>` : "";
-}
-
 function insightPanel(label, text) {
   if (!text) return "";
   return `<div class="insight-panel"><span>${escapeHTML(label)}</span><p>${escapeHTML(text)}</p></div>`;
@@ -1612,21 +1731,8 @@ function renderCityDetail(city) {
   const canonicalCity = canonicalCityLabel(city);
   const jobs = cityProfileJobs(canonicalCity);
   if (!jobs.length) return navigate("cities");
-  const field = (name) => firstAvailable(jobs, `sections.city.${name}`);
+  const cityProfile = jobs[0].sections?.city || {};
   const organizations = [...new Set(jobs.map((job) => job.organization).filter(Boolean))];
-  const cityFacts = [
-    ["城市定位", field("cityPosition")],
-    ["常住人口", field("population")],
-    ["GDP", field("gdp")],
-    ["教育资源", field("education")],
-    ["区位交通", field("transport")],
-  ];
-  const economyFacts = [
-    ["省内及全国排名", field("gdpRank")],
-    ["人均GDP", field("perCapitaGdp")],
-    ["人均可支配收入", field("disposableIncome")],
-    ["产业与经济特点", field("economy")],
-  ];
   const hospitalLinks = organizations.length ? `
     <div class="reference-link-grid">${organizations.map((organization) => `
       <button class="reference-link-card" type="button" data-action="view-organization" data-id="${escapeHTML(organization)}">
@@ -1638,14 +1744,8 @@ function renderCityDetail(city) {
     backLabel: "返回城市资料",
     kicker: "城市资料",
     title: canonicalCity,
-    subtitle: field("summary"),
-    metrics: [["地区生产总值（GDP）", field("gdp")], ["经济总量排名", field("gdpRank")], ["居民人均可支配收入", field("disposableIncome")], ["住房价格参考", field("housingPrice")]],
     sections: [
-      { title: "城市概况", content: `<div class="fact-grid">${cityFacts.map(([label, value]) => factItem(label, value)).join("")}</div>` },
-      { title: "经济位置与收入", content: `<div class="fact-grid">${economyFacts.map(([label, value]) => factItem(label, value)).join("")}</div>` },
-      { title: "医疗资源与区域竞争", content: `<div class="fact-grid">${factItem("城市医疗资源", field("medical"))}</div>${insightPanel("竞争格局", field("medicalCompetition"))}` },
-      { title: "住房成本对比", content: cityHousingComparison(field("housingComparison")) },
-      { title: "猎头解读", content: insightPanel("向候选人怎么讲", field("attractiveness")) },
+      { title: "城市简明档案", content: renderCityBrief(cityProfile, null, canonicalCity) + renderCityArchive(cityProfile) },
       { title: "相关医院", content: hospitalLinks },
     ],
     relatedTitle: "相关岗位",
@@ -1910,6 +2010,17 @@ async function copyCommunication(job, fieldKey) {
   }
 }
 
+async function copyWechat(job, fieldKey) {
+  const text = wechatCopyText(job, fieldKey);
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(fieldKey === "communicationWechatShort" ? "微信短版已复制" : "微信详版已复制");
+  } catch {
+    showToast("浏览器未允许复制，可选中话术正文手动复制");
+  }
+}
+
 function exportWord(job) {
   const safeTitle = `${job.organization}_${job.role}`.replace(/[\\/:*?"<>|]/g, "_");
   const content = plainText(job).split("\n").map((line) => line ? `<p>${escapeHTML(line)}</p>` : "<br>").join("");
@@ -2042,6 +2153,159 @@ function mergeMissing(target, source) {
   });
 }
 
+const AI_WECHAT_SHORT_LIMIT = 150;
+const AI_UPDATE_FIELDS = Object.freeze({
+  position: Object.freeze({
+    briefSummary: "一句话定性：招聘方向、角色、最重要的明确要求",
+    briefHighlights: "核心亮点：已核实的机会和平台优势，内部背景只留在简报",
+    briefAudience: "适合挖谁：建议的目标候选人画像，不是新增筛选门槛",
+    briefVerification: "沟通与核实重点：明确可协商项；待院方核实的院区、待遇、聘用、编制、资源和存疑术语",
+    briefPlatform: "平台精简档案：医院与科室已核实的床位口径、院区、特色或医联体，区分医院与科室数据",
+    briefTerms: "岗位精简档案：实际角色、岗位工作和已确认的协商空间，不替代原需求",
+    briefSources: "核验与溯源：仅列输入中有依据的来源、日期及未核实事项",
+    communicationWechatShort: "微信破冰短版：不超过150字，一段纯文本，可供顾问核对后发送",
+    communicationWechatLong: "微信详版：一段纯文本，侧重已核实的平台背景和建科空间",
+  }),
+  city: Object.freeze({
+    briefCommute: "区域与通勤圈：可核实的周边城市通达时间和市内商圈、医疗院区分布；长三角岗位可关注上海、苏州、南京的高铁或跨江通勤",
+    briefMedical: "本地医疗生态位：主要医院格局和有依据的就医流向",
+    briefFamily: "安家与子女教育：教育资源、入学和人才安居；政策标明待院方或当期政策核实",
+    briefCost: "生活成本与节奏：住宅和租赁体感，价格注明时点和口径",
+    briefSettlement: "配偶发展与城市印象：产业、就业环境和定居考虑，区分事实与顾问判断",
+  }),
+});
+
+function buildAiUpdatePrompt() {
+  return `你是一位经验丰富的中国医疗健康猎头顾问，熟悉公立医院高层次人才引进及医生沟通。请只根据我随后粘贴的本岗位已授权资料，为顾问生成一份实战简报。
+
+1. 表达短、专业、有交流感，像岗前对齐。简报用四个短要点写清招什么人、卖点与机会、建议找谁、沟通排雷；择要提炼医院与科室档案（床位口径、院区、特色、医联体）和岗位协商空间。不要堆公报或年鉴数字，原始资料由平台原样保留。
+2. 微信短版不超过${AI_WECHAT_SHORT_LIMIT}字，详版侧重平台背景和建科机会。两版各写一段能直接复制的纯文本，结合已确认的方向、弹性和区位价值，以自然的邀约收尾。只写已核实并获准对外的信息；勿写内部评价、隐私或保密客户院名等限制披露内容。无法确定信息是否允许外发就省略；无足够信息则留空。
+3. 城市只输出下列五项适合医生决策的内容。它们可能在同城共享，仅写适用于整座城市的事实和概括；特定岗位工作院区、目标医院独有情况或院区附近安家判断写入当前岗位，不能当作通用城市事实。具体通勤时长、价格、学校或政策只在已有可靠依据时写入；区分时点、口径和待核实问题。
+4. 以最新明确需求为准，区分硬条件、优先项、参考项和待核实项。写明「可协商」但不保证放宽，不把推荐画像或历史口径变成门槛。未证实的院区、术语、资质、待遇、聘用、编制和资源只归入内部待核项或溯源。严禁编造金额、时长、政策、网址和承诺。
+5. 只返回下面格式的 JSON 对象，不加 Markdown 或说明；每个值是字符串，没有依据用空字符串，勿新增字段。下列字段值是说明，不是可复制答案。
+
+${JSON.stringify(AI_UPDATE_FIELDS, null, 2)}
+
+【本岗位已授权资料】
+（在此补充医院、科室、岗位、最新已确认条件、城市资料和来源；请仅提供本次可供所选工具处理的信息。）`;
+}
+
+function parseAiUpdateDraft(rawText) {
+  let text = String(rawText || "").trim();
+  if (!text) throw new Error("请先粘贴 AI 返回的 JSON 草稿。");
+  if (text.length > 40000) throw new Error("草稿过长，请让 AI 仅输出要求的精简字段。");
+  const fenced = text.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
+  if (fenced) text = fenced[1];
+  let parsed;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new Error("无法读取草稿，请粘贴完整的 JSON 对象。");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)
+    || Object.keys(parsed).some((section) => !Object.hasOwn(AI_UPDATE_FIELDS, section))) {
+    throw new Error("草稿仅支持 position 和 city 两组字段，请按提示词重新生成。");
+  }
+
+  const draft = { position: {}, city: {} };
+  for (const [section, group] of Object.entries(parsed)) {
+    if (!group || typeof group !== "object" || Array.isArray(group)
+      || Object.keys(group).some((field) => !Object.hasOwn(AI_UPDATE_FIELDS[section], field))) {
+      throw new Error("草稿包含无法导入的字段，原资料未修改；请按提示词重新生成。");
+    }
+    for (const [field, value] of Object.entries(group)) {
+      if (typeof value !== "string") throw new Error("每个草稿字段须为文字；没有资料时请用空字符串。");
+      const clean = value.trim();
+      if (!clean) continue;
+      if (field === "communicationWechatShort" && Array.from(clean).length > AI_WECHAT_SHORT_LIMIT) {
+        throw new Error(`微信短版超过 ${AI_WECHAT_SHORT_LIMIT} 字，请缩短后再导入。`);
+      }
+      draft[section][field] = clean;
+    }
+  }
+  if (!Object.keys(draft.position).length && !Object.keys(draft.city).length) {
+    throw new Error("草稿没有可导入的文字。");
+  }
+  return draft;
+}
+
+function createAiUpdateWorkingJob(job, draft, includeCity) {
+  const updates = [["position", draft.position]];
+  if (includeCity) updates.push(["city", draft.city]);
+  if (!updates.some(([, fields]) => Object.keys(fields).length)) {
+    throw new Error("草稿只有城市精简内容。如需导入，请勾选同城共享资料选项。");
+  }
+  const workingJob = clone(job);
+  for (const [section, fields] of updates) {
+    for (const [field, value] of Object.entries(fields)) setAt(workingJob, `sections.${section}.${field}`, value);
+  }
+  return workingJob;
+}
+
+function openAiUpdate(job) {
+  const previous = document.getElementById("ai-update-dialog");
+  if (previous?.open) return;
+  previous?.remove();
+  const dialog = document.createElement("dialog");
+  dialog.id = "ai-update-dialog";
+  dialog.className = "smart-intake-dialog ai-update-dialog";
+  dialog.dataset.jobId = job.id;
+  dialog.setAttribute("aria-labelledby", "ai-update-title");
+  dialog.innerHTML = `
+    <div class="dialog-header">
+      <div><h2 id="ai-update-title">AI 更新</h2><p class="dialog-intro">${escapeHTML(job.organization)} · ${escapeHTML(job.role)}</p></div>
+      <button class="dialog-close" type="button" data-action="close-ai-update" aria-label="关闭">×</button>
+    </div>
+    <div class="dialog-body">
+      <p class="dialog-intro">复制通用提示词，在 Codex 或获准使用的 AI 中补充经授权的资料，再将返回的 JSON 粘贴到这里。提示词不会附带本岗位的真实内容。</p>
+      <button class="secondary-button" type="button" data-action="copy-ai-update-prompt">复制 AI 提示词</button>
+      <details class="ai-update-prompt"><summary>查看完整提示词</summary>
+        <textarea id="ai-update-prompt" rows="5" readonly aria-label="AI 更新提示词">${escapeHTML(buildAiUpdatePrompt())}</textarea>
+      </details>
+      <label for="ai-update-result">AI 返回的 JSON 草稿</label>
+      <textarea id="ai-update-result" rows="5" placeholder="在这里粘贴 AI 返回的 JSON" spellcheck="false"></textarea>
+      <label class="ai-update-city-option"><input id="ai-update-include-city" type="checkbox" disabled> 同时导入城市精简资料（保存后同城岗位共用）</label>
+      <p class="dialog-intro" id="ai-update-feedback" role="status" aria-live="polite">导入只进入编辑草稿，核对后再保存。</p>
+    </div>
+    <div class="dialog-actions">
+      <button class="quiet-button" type="button" data-action="ai-update-fill-framework">补齐原资料框架</button>
+      <button class="primary-button" type="button" data-action="apply-ai-update">载入草稿去检查</button>
+    </div>`;
+  const result = dialog.querySelector("#ai-update-result");
+  const includeCity = dialog.querySelector("#ai-update-include-city");
+  result.addEventListener("input", () => {
+    let hasCity = false;
+    try {
+      hasCity = Object.keys(parseAiUpdateDraft(result.value).city).length > 0;
+    } catch {
+      // Invalid or incomplete JSON is reported when the user chooses to import it.
+    }
+    includeCity.disabled = !hasCity;
+    if (!hasCity) includeCity.checked = false;
+    setAiUpdateFeedback(dialog, "导入只进入编辑草稿，核对后再保存。");
+  });
+  dialog.addEventListener("close", () => dialog.remove(), { once: true });
+  document.getElementById("app-main").appendChild(dialog);
+  dialog.showModal();
+}
+
+function setAiUpdateFeedback(dialog, message) {
+  dialog.querySelector("#ai-update-feedback").textContent = message;
+}
+
+async function copyAiUpdatePrompt(dialog) {
+  const textarea = dialog.querySelector("#ai-update-prompt");
+  try {
+    await navigator.clipboard.writeText(textarea.value);
+    setAiUpdateFeedback(dialog, "通用提示词已复制。");
+  } catch {
+    textarea.closest("details").open = true;
+    textarea.focus();
+    textarea.select();
+    setAiUpdateFeedback(dialog, "已选中完整提示词，请手动复制。");
+  }
+}
+
 document.addEventListener("click", (event) => {
   const routeButton = event.target.closest("[data-route]");
   if (routeButton) return navigate(routeButton.dataset.route);
@@ -2049,7 +2313,9 @@ document.addEventListener("click", (event) => {
   const anchor = event.target.closest("[data-anchor]");
   if (anchor) {
     event.preventDefault();
-    document.getElementById(anchor.dataset.anchor)?.scrollIntoView({ behavior: "smooth", block: "start" });
+    const target = document.getElementById(anchor.dataset.anchor);
+    if (target?.tagName === "DETAILS") target.open = true;
+    target?.scrollIntoView({ behavior: "smooth", block: "start" });
     return;
   }
 
@@ -2176,6 +2442,11 @@ document.addEventListener("click", (event) => {
     if (job) void copyCommunication(job, actionButton.dataset.field);
     return;
   }
+  if (action === "copy-wechat-short" || action === "copy-wechat-long") {
+    const job = state.data.jobs.find((item) => item.id === id);
+    if (job) void copyWechat(job, action === "copy-wechat-short" ? "communicationWechatShort" : "communicationWechatLong");
+    return;
+  }
   if (action === "export-word") {
     const job = state.data.jobs.find((item) => item.id === id);
     if (job) exportWord(job);
@@ -2183,12 +2454,40 @@ document.addEventListener("click", (event) => {
   }
   if (action === "ai-update") {
     const job = state.data.jobs.find((item) => item.id === id);
+    if (job) openAiUpdate(job);
+    return;
+  }
+  if (action === "close-ai-update") return actionButton.closest("dialog")?.close();
+  if (action === "copy-ai-update-prompt") {
+    const dialog = actionButton.closest("dialog");
+    if (dialog) void copyAiUpdatePrompt(dialog);
+    return;
+  }
+  if (action === "apply-ai-update" || action === "ai-update-fill-framework") {
+    const dialog = actionButton.closest("dialog");
+    const job = dialog && state.data.jobs.find((item) => item.id === dialog.dataset.jobId);
     if (!job) return;
-    state.workingJob = clone(job);
-    mergeMissing(state.workingJob.sections, createCollectedSections(job));
-    state.editorSection = "city";
-    showToast("已补充系统内可复用资料；公开资料请经 Codex 联网核实");
-    return navigate(`edit/${id}`);
+    if (action === "ai-update-fill-framework") {
+      state.workingJob = clone(job);
+      state.workingJob.sections ||= {};
+      mergeMissing(state.workingJob.sections, createCollectedSections(job));
+      state.editorSection = "city";
+      showToast("已补齐空白资料框架，请检查后保存");
+    } else {
+      try {
+        const rawResult = dialog.querySelector("#ai-update-result");
+        const includeCity = dialog.querySelector("#ai-update-include-city");
+        const draft = parseAiUpdateDraft(rawResult.value);
+        state.workingJob = createAiUpdateWorkingJob(job, draft, !includeCity.disabled && includeCity.checked);
+        state.editorSection = Object.keys(draft.position).length ? "position" : "city";
+        showToast("已载入草稿，请按栏核对再保存");
+      } catch (error) {
+        setAiUpdateFeedback(dialog, error.message);
+        return;
+      }
+    }
+    dialog.close();
+    return navigate(`edit/${job.id}`);
   }
 });
 
