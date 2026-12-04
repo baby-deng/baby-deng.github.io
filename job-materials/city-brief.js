@@ -117,5 +117,127 @@
     ];
   }
 
-  return { getCityBriefGroups };
+  const SPOKEN_NUMBERS = /[0-9０-９]|[一二两三四五六七八九十百千万亿零〇]+\s*(?:公里|分钟|小时|万元|元|万人|家医院|张床)|第[一二两三四五六七八九十百千]+(?:名|位|大)/;
+  const CHECK_LINE = /^(?:跟进|待核实|待确认)(?:动作)?\s*[:：]\s*/;
+  const CHECK_CLAUSE = /(?:^(?:暂无|尚无|未核得)[^。！？]{0,36}(?:数据|口径|房价|租金|时长|价格|信息)|待(?:进一步)?(?:核实|核对|确认|查)|(?:另|再|重新)(?:行)?(?:核实|核对|确认|核|查)|(?:需|须|应)(?:按|由|待|结合|另行)|(?:按|结合)[^。！？]{0,28}(?:核实|核对|确认|查询|了解)|(?:应|可)(?:先|进一步)(?:对比|比较|核对|核实|确认|查阅)|以[^。！？]{1,30}为准|不(?:保证|承诺|构成|由|等同|能替代)|仅供参考)/;
+  const ACTION_VERB = /^(?:核对|核实|确认|查询|查阅|了解|询问|评估|比较|向|按|结合|先|对照|查看|联系)/;
+  const CHECK_TOPICS = {
+    commute: ["院区通勤", "确认实际工作院区，再按住址和就诊或上下班时段核对路线与班次。"],
+    medical: ["医院与科室", "向目标科室核实业务量、学科平台和团队支持。"],
+    family: ["家庭落地", "按拟居住片区核对子女入学与生活配套，向院方确认可用的安家支持。"],
+    cost: ["住房成本", "按拟居住片区核对同类房源的当期租金或房价。"],
+    settlement: ["家属就业", "结合家属行业和可接受的通勤范围，查看实际就业机会。"],
+  };
+  const BRIEF_FIELDS = {
+    commute: "briefCommute", medical: "briefMedical", family: "briefFamily", cost: "briefCost", settlement: "briefSettlement",
+  };
+
+  function spokenLines(value) {
+    return asText(value).split(/\r?\n/).map((line) => line.trim());
+  }
+
+  function isSpokenLine(line) {
+    return Boolean(line) && [...line].length <= 88
+      && !/[。！？!?]/.test(line.replace(/[。！？!?]$/, ""))
+      && !SOURCE.test(line) && !AGGREGATE_STATS.test(line) && !SPOKEN_NUMBERS.test(line);
+  }
+
+  function validateCityTalkTrack(value) {
+    const lines = spokenLines(value);
+    return lines.length === 3 && lines.every(isSpokenLine);
+  }
+
+  function finishSentence(value) {
+    const text = value.trim().replace(/[；;，,、]+$/, "");
+    return /[。！？!?]$/.test(text) ? text : `${text}。`;
+  }
+
+  function conversationParts(line) {
+    const text = asText(line).replace(/^(?:顾问参考|顾问建议|顾问分析|猎头解读|分析|通勤参考)\s*[:：]\s*/, "");
+    return text.split(/[。！？；;\r\n]+/).flatMap((part) => {
+      // Keep a fact before a separate qualifier. An unverified number stays out of this layer.
+      const boundary = part.search(/[，,](?=(?:具体|实际|现行|最新|当期|按|待|另|仅|不|家属|配偶|子女))/);
+      if (boundary < 0 || !CHECK_CLAUSE.test(part.slice(boundary + 1))) return [part];
+      if (SPOKEN_NUMBERS.test(part.slice(0, boundary))) return [part];
+      return [part.slice(0, boundary), part.slice(boundary + 1)];
+    }).map((part) => part.trim()).filter(Boolean);
+  }
+
+  function isConversationFact(text) {
+    return !CHECK_LINE.test(text) && !CHECK_CLAUSE.test(text)
+      && !SOURCE.test(text) && !AGGREGATE_STATS.test(text)
+      && !/(?:本院|我院|本岗位|该院区|工作地点待|机关内部)/.test(text);
+  }
+
+  function conversationalLine(line, cityName) {
+    return line.replace(/^(?=位于|地处)/, cityName || "这里")
+      .replace(/^有/, "这里有")
+      .replace(/具有跨江通道联系/g, "有跨江通道相连")
+      .replace(/配偶/g, "家属");
+  }
+
+  function getCityConversationProfile(city = {}, context = {}) {
+    city ||= {};
+    context ||= {};
+    const existing = getCityBriefGroups(city, {}, context);
+    const followups = [];
+    const knownActions = new Set();
+    const pending = new Set();
+    const addAction = (id, action) => {
+      const content = action.replace(CHECK_LINE, "").trim();
+      if (!content || SOURCE.test(content) || followups.length >= 5) return;
+      const sentence = finishSentence(ACTION_VERB.test(content) ? content : `核对${content}`);
+      const key = sentence.replace(/[\s。！？；，、,;]+/g, "");
+      if (knownActions.has(key)) return;
+      knownActions.add(key);
+      followups.push({ id, label: CHECK_TOPICS[id][0], action: sentence });
+    };
+
+    for (const { id } of existing) {
+      asText(city[BRIEF_FIELDS[id]]).split(/\r?\n/).forEach((line) => {
+        if (CHECK_LINE.test(line.trim())) addAction(id, line.trim());
+      });
+    }
+
+    const legacy = getCityBriefGroups({ ...city, ...Object.fromEntries(Object.values(BRIEF_FIELDS).map((field) => [field, ""])) }, {}, context);
+    const extract = (id, lines) => {
+      const parts = lines.flatMap(conversationParts);
+      if (parts.some((part) => !CHECK_LINE.test(part) && CHECK_CLAUSE.test(part))) pending.add(id);
+      return compactLines(parts.filter(isConversationFact).map(finishSentence));
+    };
+    const facts = Object.fromEntries(existing.map(({ id, lines }, i) => {
+      const prepared = extract(id, lines);
+      return [id, prepared.length ? prepared : extract(id, legacy[i].lines)];
+    }));
+    const family = compactLines([...facts.family, ...facts.cost, ...facts.settlement]);
+    if (!facts.commute.length) pending.add("commute");
+    if (!facts.medical.length) pending.add("medical");
+    if (!family.length) pending.add("family");
+    for (const id of pending) {
+      if (!followups.some((item) => item.id === id)) addAction(id, CHECK_TOPICS[id][1]);
+    }
+
+    const cityName = asText(context.city);
+    const spokenCommute = facts.commute.find(isSpokenLine);
+    const spokenLife = [...facts.cost, ...facts.settlement, ...facts.family]
+      .find((line) => isSpokenLine(line) && /生活|住|安家|产业|家属|就业|配套|教育|商圈/.test(line));
+    const talkTrack = validateCityTalkTrack(city.briefTalkTrack)
+      ? spokenLines(city.briefTalkTrack).map(finishSentence)
+      : [
+        spokenCommute ? conversationalLine(spokenCommute, cityName) : `去${cityName || "这边"}怎么走，咱们可以按您平时往来的地方一起看。`,
+        spokenLife ? conversationalLine(spokenLife, cityName) : "生活上咱们先聊您最在意的，像住哪儿、孩子上学，或者家属工作。",
+        "接下来再落到具体医院和科室，看临床怎么做，也把院区通勤和家里怎么安排聊清楚。",
+      ];
+    return {
+      talkTrack,
+      groups: [
+        { id: "commute", title: "区位与通勤", lines: facts.commute },
+        { id: "medical", title: "本地医疗生态位", lines: facts.medical },
+        { id: "family", title: "安家与家庭关注点", lines: family },
+      ],
+      followups,
+    };
+  }
+
+  return { getCityBriefGroups, getCityConversationProfile, validateCityTalkTrack };
 });
