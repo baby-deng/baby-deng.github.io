@@ -44,20 +44,41 @@
     return message || fallback;
   }
 
-  async function loadUnmaterializedJobs(materialJobs) {
+  async function readSession() {
+    const { data, error } = await requestWithNetworkRetry(() => client.auth.getSession());
+    if (error) throw new Error(readableError(error, "无法读取登录状态"));
+    return data.session;
+  }
+
+  async function workspaceAuthorization(userId) {
+    const session = await readSession();
+    if (!userId || session?.user?.id !== userId || !session.access_token) {
+      const error = new Error("登录账号已变更，请重新打开资料库");
+      error.code = "MATERIAL_ACCOUNT_CHANGED";
+      throw error;
+    }
+    // Pin this set of requests to the session that owns the workspace. The
+    // shared client's session can change while work is queued or retried.
+    return `Bearer ${session.access_token}`;
+  }
+
+  async function loadUnmaterializedJobs(materialJobs, authorization) {
     const [jobsResult, hospitalsResult, requirementsResult] = await Promise.all([
       requestWithNetworkRetry(() => client
         .from("jobs")
         .select("id, hospital_id, department, role, status, raw_text, compensation_policy, updated_at")
         .eq("status", "招聘中")
-        .order("updated_at", { ascending: false })),
+        .order("updated_at", { ascending: false })
+        .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
         .from("hospitals")
-        .select("id, standard_name, city")),
+        .select("id, standard_name, city")
+        .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
         .from("job_requirements")
         .select("job_id, kind, dimension, normalized_value, source_text")
-        .eq("is_active", true)),
+        .eq("is_active", true)
+        .setHeader("Authorization", authorization)),
     ]);
 
     const error = jobsResult.error || hospitalsResult.error || requirementsResult.error;
@@ -102,10 +123,11 @@
   }
 
   window.materialsCloud = Object.freeze({
-    async session() {
-      const { data, error } = await requestWithNetworkRetry(() => client.auth.getSession());
-      if (error) throw new Error(readableError(error, "无法读取登录状态"));
-      return data.session;
+    session: readSession,
+
+    watchAccount(listener) {
+      const { data } = client.auth.onAuthStateChange((_event, session) => listener(session?.user?.id || ""));
+      return () => data.subscription.unsubscribe();
     },
 
     async signIn(email, password) {
@@ -119,17 +141,20 @@
       if (error) throw new Error(readableError(error, "退出登录失败"));
     },
 
-    async loadWorkspace() {
-      const { data, error } = await requestWithNetworkRetry(() => client.rpc("get_job_materials_workspace"));
+    async loadWorkspace(userId) {
+      const authorization = await workspaceAuthorization(userId);
+      const { data, error } = await requestWithNetworkRetry(() => client.rpc("get_job_materials_workspace")
+        .setHeader("Authorization", authorization));
       if (error) throw new Error(readableError(error, "暂时无法读取岗位资料"));
       const workspace = data && typeof data === "object" ? data : {};
       const jobs = Array.isArray(workspace.jobs) ? workspace.jobs : [];
       let sourceJobs = [];
       try {
-        sourceJobs = await loadUnmaterializedJobs(jobs);
+        sourceJobs = await loadUnmaterializedJobs(jobs, authorization);
       } catch (sourceError) {
         console.warn("岗位运营数据暂时无法读取", sourceError);
       }
+      await workspaceAuthorization(userId);
       return {
         data: {
           jobs,
@@ -140,11 +165,12 @@
       };
     },
 
-    async saveWorkspace(data, expectedRevision) {
+    async saveWorkspace(data, expectedRevision, userId) {
+      const authorization = await workspaceAuthorization(userId);
       const { data: result, error } = await client.rpc("save_job_materials_workspace", {
         p_workspace: data,
         p_expected_revision: expectedRevision,
-      });
+      }).setHeader("Authorization", authorization);
       if (error) throw new Error(readableError(error, "岗位资料保存失败"));
       return {
         revision: Number(result?.revision || expectedRevision + 1),

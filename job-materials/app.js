@@ -1,4 +1,4 @@
-const STORAGE_KEY = "medical-job-materials-platform-v1";
+const LEGACY_STORAGE_KEY = "medical-job-materials-platform-v1";
 const CLOUD_SAVE_DELAY = 180;
 
 const SECTION_ORDER = [
@@ -145,7 +145,7 @@ const CITY_PROVINCES = {
 };
 
 const state = {
-  data: loadLocalData(),
+  data: normalizeWorkspace(null),
   sourceJobs: [],
   workingJob: null,
   editorSection: "city",
@@ -155,32 +155,34 @@ const state = {
   statusFilter: "",
 };
 
-let cloudRevision = 0;
-let pendingCloudData = null;
-let cloudSaveTimer = null;
-let cloudSaveInProgress = false;
+let workspaceGeneration = 0;
+let activeWorkspace = null;
 
-function loadLocalData() {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored);
-      return {
-        jobs: enrichCityData((Array.isArray(parsed.jobs) ? parsed.jobs : []).map((job) => ({
-          ...job,
-          city: canonicalCityLabel(job.city),
-        }))),
-        settings: { ...DEFAULT_SETTINGS, ...(parsed.settings || {}) },
-      };
-    } catch (error) {
-      console.warn("Stored data could not be read. Resetting local data.", error);
-    }
+function clearLegacyWorkspaceCache() {
+  // Delete only our abandoned shared workspace. Supabase owns its own session storage.
+  try {
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+  } catch {
+    // Restricted storage is never a reason to display unauthenticated data.
   }
+}
 
-  return {
-    jobs: enrichCityData(seedJobs()),
-    settings: { ...DEFAULT_SETTINGS },
-  };
+function resetWorkspace() {
+  workspaceGeneration += 1;
+  if (activeWorkspace?.saveTimer != null) clearTimeout(activeWorkspace.saveTimer);
+  if (window.__jobSearchTimer != null) clearTimeout(window.__jobSearchTimer);
+  activeWorkspace = null;
+  state.data = normalizeWorkspace(null);
+  state.sourceJobs = [];
+  state.workingJob = null;
+  state.editorSection = "city";
+  state.cityEditorReturnRoute = "";
+  state.search = "";
+  state.cityFilter = "";
+  state.statusFilter = "";
+  document.getElementById("header-consultant-name").textContent = DEFAULT_SETTINGS.consultantName;
+  document.getElementById("app-main").textContent = "";
+  document.getElementById("toast-region").textContent = "";
 }
 
 function enrichCityData(jobs) {
@@ -297,48 +299,43 @@ function enrichOrganizationData(jobs) {
 }
 
 function saveData() {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
-  pendingCloudData = clone(state.data);
+  const workspace = activeWorkspace;
+  if (!workspace?.ready) return;
+  workspace.pending = clone(state.data);
   setCloudStatus("正在保存", "connecting");
-  clearTimeout(cloudSaveTimer);
-  cloudSaveTimer = setTimeout(flushCloudSave, CLOUD_SAVE_DELAY);
+  clearTimeout(workspace.saveTimer);
+  workspace.saveTimer = setTimeout(() => flushCloudSave(workspace), CLOUD_SAVE_DELAY);
 }
 
 async function bootstrapApp() {
+  resetWorkspace();
+  clearLegacyWorkspaceCache();
+  const generation = workspaceGeneration;
+  setCloudStatus("正在连接云端", "connecting");
   try {
     const session = await materialsCloud.session();
-    if (!session) {
+    if (generation !== workspaceGeneration) return;
+    if (!session?.user?.id) {
       location.replace("./login.html");
       return;
     }
-    const cloud = await materialsCloud.loadWorkspace();
-    cloudRevision = Number(cloud.revision || 0);
+    const workspace = { userId: session.user.id, revision: 0, ready: false, pending: null, saving: false, saveTimer: null };
+    activeWorkspace = workspace;
+    const cloud = await materialsCloud.loadWorkspace(workspace.userId);
+    if (activeWorkspace !== workspace) return;
 
-    if (cloud.data?.jobs?.length) {
-      state.data = normalizeWorkspace(cloud.data);
-      state.sourceJobs = Array.isArray(cloud.data.sourceJobs) ? cloud.data.sourceJobs : [];
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state.data));
-      setCloudStatus("云端已同步");
-    } else {
-      state.data = normalizeWorkspace(state.data);
-      state.sourceJobs = Array.isArray(cloud.data?.sourceJobs) ? cloud.data.sourceJobs : [];
-      pendingCloudData = clone(state.data);
-      await flushCloudSave();
-      showToast("已将本机岗位资料迁移到云端");
-    }
-
-    document.getElementById("header-consultant-name").textContent = state.data.settings.consultantName;
+    // An empty cloud workspace belongs to this account; do not import unknown
+    // browser data into it. Keep private workspace content in memory only.
+    state.data = normalizeWorkspace(cloud.data);
+    state.sourceJobs = Array.isArray(cloud.data?.sourceJobs) ? cloud.data.sourceJobs : [];
+    workspace.revision = Number(cloud.revision || 0);
+    workspace.ready = true;
+    setCloudStatus("云端已同步");
     renderRoute();
   } catch (error) {
-    state.data = normalizeWorkspace(state.data);
-    if (state.data.jobs.length) {
-      setCloudStatus("离线浏览", "error");
-      document.getElementById("header-consultant-name").textContent = state.data.settings.consultantName;
-      renderRoute();
-      showToast("云端暂时未连接，已显示本机最近保存的资料");
-      return;
-    }
-    renderStartupError(error.message);
+    if (generation !== workspaceGeneration) return;
+    resetWorkspace();
+    renderStartupError(error?.message || "请确认登录状态和网络后重试。");
   }
 }
 
@@ -353,24 +350,34 @@ function normalizeWorkspace(data) {
   };
 }
 
-async function flushCloudSave() {
-  clearTimeout(cloudSaveTimer);
-  if (cloudSaveInProgress || !pendingCloudData) return;
-  cloudSaveInProgress = true;
-  const snapshot = pendingCloudData;
-  pendingCloudData = null;
+async function flushCloudSave(workspace) {
+  if (activeWorkspace !== workspace) return;
+  clearTimeout(workspace.saveTimer);
+  if (!workspace.ready || workspace.saving || !workspace.pending) return;
+  workspace.saving = true;
+  const snapshot = workspace.pending;
+  workspace.pending = null;
 
   try {
-    const result = await materialsCloud.saveWorkspace(snapshot, cloudRevision);
-    cloudRevision = Number(result.revision);
+    const result = await materialsCloud.saveWorkspace(snapshot, workspace.revision, workspace.userId);
+    if (activeWorkspace !== workspace) return;
+    workspace.revision = Number(result.revision);
     setCloudStatus("已保存到云端");
   } catch (error) {
+    if (activeWorkspace !== workspace) return;
+    if (error?.code === "MATERIAL_ACCOUNT_CHANGED") {
+      resetWorkspace();
+      location.replace("./login.html");
+      return;
+    }
     setCloudStatus("云端保存失败", "error");
-    if (error.message.includes("其他设备")) showToast("资料已在其他设备更新，请刷新后再编辑");
-    else showToast("云端保存失败，本机仍保留了当前资料");
+    if (error?.message?.includes("其他设备")) showToast("资料已在其他设备更新，请刷新后再编辑");
+    else showToast("云端保存失败，改动只在当前页面保留，请在离开前重试保存");
   } finally {
-    cloudSaveInProgress = false;
-    if (pendingCloudData) cloudSaveTimer = setTimeout(flushCloudSave, CLOUD_SAVE_DELAY);
+    workspace.saving = false;
+    if (activeWorkspace === workspace && workspace.pending) {
+      workspace.saveTimer = setTimeout(() => flushCloudSave(workspace), CLOUD_SAVE_DELAY);
+    }
   }
 }
 
@@ -389,114 +396,14 @@ function renderStartupError(message) {
 }
 
 async function logout() {
+  resetWorkspace();
+  clearLegacyWorkspaceCache();
   try {
     await materialsCloud.signOut();
-  } finally {
     location.replace("./login.html");
+  } catch {
+    renderStartupError("退出登录未完成，资料已隐藏，请再次点击退出。");
   }
-}
-
-function seedJobs() {
-  return [
-    {
-      id: "lihuili-eye-leader",
-      city: "宁波市",
-      organization: "宁波市医疗中心李惠利医院",
-      department: "眼科",
-      role: "眼科带头人",
-      campus: "东部院区",
-      status: "saved",
-      updatedAt: "2026-10-27",
-      sections: {
-        city: {
-          cityPosition: "长三角重要港口城市、计划单列市",
-          population: "约977.7万人（2025年）",
-          gdp: "约1.87万亿元（2025年）",
-          economy: "港口经济与先进制造业基础较强，民营经济活跃。",
-          education: "拥有宁波大学、宁波诺丁汉大学等高等教育资源。",
-          medical: "市内拥有多家三级甲等医院，医疗资源覆盖综合及专科体系。",
-          transport: "高铁、机场及高速路网完善，可便捷连接杭州、上海等长三角核心城市。",
-          summary:
-            "宁波是长三角重要港口城市和先进制造业基地，城市经济基础扎实，交通便利，并拥有宁波大学、宁波诺丁汉大学等教育资源。",
-        },
-        platform: {
-          hospitalNature: "公立综合医院",
-          grade: "三级甲等",
-          hospitalType: "综合医院",
-          affiliation: "宁波大学附属医院",
-          history: "历史可追溯至1843年，1993年创建宁波市医疗中心。",
-          campuses: "兴宁院区、东部院区",
-          address: "宁波市鄞州区江南路1111号",
-          transit: "地铁5号线、6号线院士路站可达",
-          beds: "2600张",
-          staff: "3833人",
-          visits: "年门急诊近300万人次，年出院超15万人次，年手术近7万台次",
-          performance: "全国公立医院绩效考核连续六年全国百强、A+等级",
-          research: "拥有9.85万平方米独栋综合科研大楼和较完整的医学科创体系",
-          hospitalSummary:
-            "医院是宁波市首批三级甲等综合性公立医院和宁波大学附属医院，目前设兴宁、东部两个院区，核定床位2600张。医院在疑难危重症救治、临床技术、科研平台和智慧医院建设方面具有较强综合基础。",
-          departmentName: "眼科",
-          departmentLocation: "东部院区医疗楼9楼A区",
-          team: "13名医生",
-          titleStructure: "主任医师3名、副主任医师4名、主治医师6名",
-          departmentBeds: "",
-          departmentVolume: "",
-          specialties: "眼科临床诊疗及学科建设",
-          technology: "",
-          discipline: "国家级住院医师规范化培训基地",
-          teaching: "承担住院医师规范化培训任务",
-          departmentSummary:
-            "眼科位于东部院区医疗楼9楼A区，官网公开13名医生，包括主任医师3名、副主任医师4名、主治医师6名，并具备国家级住院医师规范化培训基础。",
-        },
-        position: {
-          headcount: "1人",
-          direction: "眼科学相关方向",
-          recruitmentBackground:
-            "医院拟引进眼科带头人，进一步加强科室学科建设、临床能力和人才梯队。具体招聘背景可根据医院最新沟通情况继续补充。",
-          positionSummary:
-            "面向具备较强临床能力、科室管理或学科建设经验的成熟眼科人才，具体职责和资源配置以医院正式沟通为准。",
-        },
-        requirements: {
-          direction: "眼科学相关方向",
-          education: "硕士研究生及以上",
-          degree: "硕士及以上学位",
-          title: "主任医师优先",
-          age: "面议",
-          qualifications: "具备执业医师资格及相应专业技术资格",
-          clinicalExperience: "具有较丰富的眼科临床工作经验",
-          managementExperience: "具备科室管理经验者优先",
-          disciplineExperience: "具有学科建设或团队培养经验者优先",
-          clinicalSkills: "具备明确的眼科专业方向和临床技术专长",
-          research: "有科研项目或代表性成果者优先",
-          teaching: "具备教学或人才培养经验者优先",
-          other: "具体任职条件以医院最终沟通结果为准。",
-        },
-        compensation: {
-          salaryEmployment: "薪酬、编制或用工性质由医院结合人选情况面议。",
-          developmentSupport: "学科发展、团队配置和科研支持可在进入正式沟通后进一步确认。",
-        },
-        policy: { text: "符合条件的人选可进一步沟通医院及宁波市相关人才政策。" },
-        application: {},
-      },
-    },
-    {
-      id: "lihuili-oral-leader",
-      city: "宁波市",
-      organization: "宁波市医疗中心李惠利医院",
-      department: "口腔科",
-      role: "口腔科带头人",
-      campus: "兴宁、东部双院区",
-      status: "draft",
-      updatedAt: "2026-10-18",
-      sections: createCollectedSections({
-        city: "宁波市",
-        organization: "宁波市医疗中心李惠利医院",
-        department: "口腔科",
-        role: "口腔科带头人",
-        campus: "兴宁、东部双院区",
-      }),
-    },
-  ];
 }
 
 function emptySections() {
@@ -833,6 +740,7 @@ function showToast(message) {
 }
 
 function navigate(path) {
+  if (!activeWorkspace?.ready) return;
   if (location.hash === `#${path}`) {
     renderRoute();
   } else {
@@ -868,6 +776,7 @@ function setActiveNav(routeName) {
 }
 
 function renderRoute() {
+  if (!activeWorkspace?.ready) return;
   const { name, id } = parseRoute();
   if (name !== "edit") state.cityEditorReturnRoute = "";
   setActiveNav(name);
@@ -1187,6 +1096,7 @@ function buildImportedJob(sourceJob) {
 }
 
 function startCollection(base) {
+  const workspace = activeWorkspace;
   const progress = document.getElementById("collection-progress");
   const bar = document.getElementById("progress-bar");
   const label = document.getElementById("progress-label");
@@ -1200,6 +1110,7 @@ function startCollection(base) {
   ];
   let index = 0;
   const run = () => {
+    if (!workspace?.ready || activeWorkspace !== workspace) return;
     const [value, text] = stages[index];
     bar.style.width = `${value}%`;
     label.textContent = text;
@@ -1207,6 +1118,7 @@ function startCollection(base) {
     index += 1;
     if (index < stages.length) return setTimeout(run, 430);
     setTimeout(() => {
+      if (activeWorkspace !== workspace) return;
       state.workingJob = {
         ...base,
         id: makeId(base),
@@ -2545,6 +2457,10 @@ async function copyAiUpdatePrompt(dialog) {
 }
 
 document.addEventListener("click", (event) => {
+  const actionButton = event.target.closest("[data-action]");
+  if (actionButton?.dataset.action === "reload-app") return location.reload();
+  if (actionButton?.dataset.action === "logout") return void logout();
+  if (!activeWorkspace?.ready) return;
   const routeButton = event.target.closest("[data-route]");
   if (routeButton) return navigate(routeButton.dataset.route);
 
@@ -2557,12 +2473,9 @@ document.addEventListener("click", (event) => {
     return;
   }
 
-  const actionButton = event.target.closest("[data-action]");
   if (!actionButton) return;
   const { action, id, section } = actionButton.dataset;
 
-  if (action === "reload-app") return location.reload();
-  if (action === "logout") return void logout();
   if (action === "new-job") return navigate("new");
   if (action === "import-source-job") {
     const sourceJob = state.sourceJobs.find((job) => job.id === id);
@@ -2744,17 +2657,19 @@ document.addEventListener("click", (event) => {
 });
 
 document.addEventListener("input", (event) => {
+  if (!activeWorkspace?.ready) return;
   if (event.target.matches("[data-field]") && state.workingJob) {
     setAt(state.workingJob, event.target.dataset.field, event.target.value);
   }
   if (event.target.id === "job-search") {
     state.search = event.target.value;
     clearTimeout(window.__jobSearchTimer);
-    window.__jobSearchTimer = setTimeout(renderJobs, 120);
+    window.__jobSearchTimer = setTimeout(renderRoute, 120);
   }
 });
 
 document.addEventListener("change", (event) => {
+  if (!activeWorkspace?.ready) return;
   if (event.target.id === "city-filter") {
     state.cityFilter = event.target.value;
     renderJobs();
@@ -2766,6 +2681,7 @@ document.addEventListener("change", (event) => {
 });
 
 document.addEventListener("submit", (event) => {
+  if (!activeWorkspace?.ready) return;
   if (event.target.id === "new-job-form") {
     event.preventDefault();
     const base = readNewJobForm();
@@ -2783,7 +2699,7 @@ document.addEventListener("submit", (event) => {
     };
     saveData();
     document.getElementById("header-consultant-name").textContent = state.data.settings.consultantName;
-    showToast("个人设置已保存，并同步到所有岗位");
+    showToast("个人设置已更新，正在保存到云端");
   }
 });
 
@@ -2792,4 +2708,13 @@ document.getElementById("mobile-menu").addEventListener("click", () => {
 });
 
 window.addEventListener("hashchange", renderRoute);
+// Account changes in another tab and page restoration must not resurrect old drafts.
+window.materialsCloud?.watchAccount?.((userId) => {
+  if (!activeWorkspace || activeWorkspace.userId === userId) return;
+  resetWorkspace();
+  clearLegacyWorkspaceCache();
+  location.replace(userId ? "./index.html" : "./login.html");
+});
+window.addEventListener("pagehide", (event) => { if (event.persisted) resetWorkspace(); });
+window.addEventListener("pageshow", (event) => { if (event.persisted) void bootstrapApp(); });
 bootstrapApp();
