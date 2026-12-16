@@ -369,6 +369,91 @@ button { cursor: pointer; }
 .job-title-button small { color: #8a96a8; font-size: 11.5px; }
 .department-gap { color: #a15d16; font-weight: 600; }
 
+.job-light-line { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 7px; }
+.outreach-light, .job-duplicate-pill {
+  display: inline-flex;
+  width: fit-content;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 650;
+  line-height: 1.4;
+}
+.outreach-light::before { content: ""; width: 6px; height: 6px; margin-right: 5px; background: currentColor; border-radius: 50%; }
+.outreach-light-green { background: #e6f5ee; color: #25644a; }
+.outreach-light-yellow { background: #fff0d6; color: #81521b; }
+.outreach-light-red { background: #fff0ef; color: #a14842; }
+.job-duplicate-pill { color: #4b587b; background: #eef1fb; font-variant-numeric: tabular-nums; }
+
+.workbench-back-link { color: var(--blue-dark); white-space: nowrap; font-size: 12px; font-weight: 650; }
+.workbench-back-link:hover { text-decoration: underline; }
+.outreach-stages { display: grid; gap: 26px; }
+.outreach-stage { min-width: 0; }
+.outreach-stage + .outreach-stage { border-top: 1px solid var(--line-soft); padding-top: 19px; }
+.outreach-stage-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 10px 20px;
+  margin-bottom: 12px;
+}
+.outreach-stage-heading h2 { margin: 3px 0; color: #24334d; font: 650 clamp(19px, 2.2vw, 25px)/1.3 "Songti SC", serif; }
+.outreach-stage-heading p { margin: 0; color: var(--muted); font-size: 12px; }
+.outreach-stage-heading .outreach-step { color: var(--blue-dark); font-weight: 650; letter-spacing: .06em; }
+.outreach-overview { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.outreach-highlight { min-width: 0; padding: 11px 13px; border: 1px solid #dbe4f1; border-radius: 9px; background: #f5f8fd; }
+.outreach-highlight span { color: var(--blue-dark); font-size: 12px; font-weight: 650; }
+.outreach-highlight p { margin: 4px 0 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.outreach-scripts { margin: 14px 0 10px; border: 1px solid var(--line); border-radius: 11px; overflow: hidden; }
+.outreach-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 5px; border-bottom: 1px solid var(--line); background: #f5f8fc; }
+.outreach-tabs button {
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #485b75;
+  font-size: 12px;
+}
+.outreach-tabs button[aria-selected="true"] { border-color: #dce7f2; background: #fff; color: #264f7c; font-weight: 650; }
+.outreach-tabs button:focus-visible, .outreach-script-panel:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.outreach-script-panel { padding: 13px 16px; }
+.outreach-script-heading { display: flex; justify-content: space-between; flex-wrap: wrap; align-items: center; gap: 5px; }
+.outreach-script-heading h3 { margin: 0; color: #314662; font-size: 14px; }
+.outreach-draft, .outreach-count { color: #52647d; font-size: 11px; }
+.outreach-script-text { margin: 8px 0 11px; font-size: 14px; line-height: 1.8; white-space: pre-wrap; overflow-wrap: anywhere; }
+.outreach-empty { color: var(--muted); font-size: 12px; }
+.outreach-document-preview, .outreach-background-card, .outreach-maintenance-fold {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.outreach-document-preview > summary, .outreach-background-card > summary, .outreach-maintenance-fold > summary {
+  padding: 10px 13px;
+  cursor: pointer;
+  color: #304d70;
+  font-size: 13px;
+  font-weight: 650;
+}
+.outreach-document-preview > p { padding: 0 13px; }
+.outreach-background-card { margin-bottom: 7px; background: #f8faff; }
+.outreach-background-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; margin: 0; padding: 0 12px 12px; }
+.outreach-background-item { min-width: 0; padding: 9px 11px; border: 1px solid var(--line-soft); border-radius: 6px; background: #fff; }
+.outreach-background-item dt, .outreach-background-item h3 { margin: 0 0 5px; color: var(--blue-dark); font-size: 12px; font-weight: 650; }
+.outreach-background-item dd, .outreach-background-item p { margin: 0; font-size: 12px; line-height: 1.7; white-space: pre-wrap; overflow-wrap: anywhere; }
+.outreach-background-note { margin: 0 12px 12px; color: var(--muted); font-size: 12px; }
+.outreach-maintenance-fold { background: #f8f9fb; }
+.outreach-maintenance-body { display: grid; gap: 10px; padding: 0 12px 12px; }
+.outreach-maintenance-body .job-stage { margin: 0; }
+.outreach-maintenance-actions { padding: 4px 0; }
+.outreach-archive { display: grid; gap: 7px; }
+.outreach-quarantine { margin: 0; padding-left: 22px; }
+.outreach-quarantine li + li { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line-soft); }
+.outreach-quarantine strong { color: #795522; font-size: 12px; }
+.outreach-quarantine p { margin: 3px 0 0; font-size: 13px; line-height: 1.65; white-space: pre-wrap; overflow-wrap: anywhere; }
+#inline-job-editor { min-width: 0; scroll-margin-top: 84px; }
+#inline-job-editor .page-heading h3 { margin: 0 0 4px; }
+
 .status-pill {
   width: fit-content;
   padding: 5px 9px;
@@ -860,6 +945,9 @@ button { cursor: pointer; }
   .document-hero,
   .document-content { padding-left: 18px; padding-right: 18px; }
   .job-brief-grid { grid-template-columns: 1fr; }
+  .outreach-stage-heading { align-items: start; flex-direction: column; }
+  .outreach-overview, .outreach-background-grid { grid-template-columns: 1fr; }
+  .workbench-back-link { font-size: 11px; }
   .job-brief-hero { padding-top: 17px; padding-bottom: 13px; }
   .job-brief-document .document-content { padding-top: 13px; }
   .job-brief-points > div { grid-template-columns: 98px minmax(0, 1fr); }
@@ -891,7 +979,8 @@ button { cursor: pointer; }
   .intake-scope { grid-template-columns: 1fr; gap: 4px; }
   .cloud-sync span { display: none; }
   .cloud-sync { padding: 5px; }
-  .logout-button { display: none; }
+  .header-profile { gap: 6px; }
+  .header-profile .profile-avatar { display: none; }
   .login-shell { display: block; }
   .login-story { min-height: 310px; padding: 28px 24px; }
   .login-story-copy h1 { margin: 8px 0 12px; font-size: 34px; }
@@ -902,7 +991,9 @@ button { cursor: pointer; }
 }
 
 @media (max-width: 440px) {
+  .brand-copy strong { font-size: 13px; }
   .job-toolbar-actions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; width: 100%; }
+  .outreach-stage .job-toolbar-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .job-toolbar-actions button { padding-inline: 4px; font-size: 12px; }
   .job-stage { padding-top: 9px; margin-top: 10px; }
   .job-stage-action button { min-height: 36px; }
@@ -917,6 +1008,10 @@ button { cursor: pointer; }
   .app-header,
   .app-sidebar,
   .detail-toolbar,
+  .outreach-background,
+  .outreach-maintenance,
+  .outreach-stage .job-toolbar-actions,
+  .outreach-stage button,
   .toast-region { display: none !important; }
   .app-body { display: block; }
   .app-main { padding: 0; }

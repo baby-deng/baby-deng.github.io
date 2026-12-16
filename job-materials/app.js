@@ -51,7 +51,7 @@ const CITY_PRESENTATION_KEYS = new Set(CITY_PRESENTATION_FIELDS.map(({ key }) =>
 const COMMUNICATION_FIELDS = [
   { key: "communicationFirstContact", label: "首次联系", placeholder: "可复用的首次联系正文；称呼等个性化内容使用占位符。" },
   { key: "communicationReply", label: "对方仅回复 OK", placeholder: "情景话术：仅收到 OK 时如何继续。不将收悉视为有意向或已约电话。" },
-  { key: "communicationCall", label: "10 分钟电话", placeholder: "电话提纲：了解客观发展考虑、介绍已核实信息、确认下一步。" },
+  { key: "communicationCall", label: "电话口播正文（30 秒）", placeholder: "只写可以直接向候选人说的短稿。顾问提问与核实提示另记在核实清单。" },
   { key: "communicationFollowup", label: "电话后微信", placeholder: "依据实际通话填写；模板内容不代表已经通话或取得推荐授权。" },
   { key: "communicationQuestions", label: "常见问答", placeholder: "已确认信息与待核实事项分别表述，不承诺未经院方确认的职务、待遇或资源。" },
   { key: "communicationNotes", label: "核实清单", placeholder: "需要向院方确认的问题、使用边界及来源日期。" },
@@ -149,6 +149,7 @@ const state = {
   sourceJobs: [],
   workingJob: null,
   editorSection: "city",
+  inlineEditorJobId: "",
   cityEditorReturnRoute: "",
   search: "",
   cityFilter: "",
@@ -176,6 +177,7 @@ function resetWorkspace() {
   state.sourceJobs = [];
   state.workingJob = null;
   state.editorSection = "city";
+  state.inlineEditorJobId = "";
   state.cityEditorReturnRoute = "";
   state.search = "";
   state.cityFilter = "";
@@ -778,6 +780,10 @@ function setActiveNav(routeName) {
 function renderRoute() {
   if (!activeWorkspace?.ready) return;
   const { name, id } = parseRoute();
+  if (state.inlineEditorJobId && (name !== "job" || id !== state.inlineEditorJobId)) {
+    if (state.workingJob?.id === state.inlineEditorJobId) state.workingJob = null;
+    state.inlineEditorJobId = "";
+  }
   if (name !== "edit") state.cityEditorReturnRoute = "";
   setActiveNav(name);
   document.getElementById("app-sidebar").classList.remove("open");
@@ -912,6 +918,7 @@ function renderSourceJobRow(job) {
       <div class="job-title-button">
         <strong>${escapeHTML(job.organization)}｜${escapeHTML(job.role)}</strong>
         <small>${escapeHTML(job.department || "科室待补充")}</small>
+        <span class="job-light-line">${globalThis.JobMaterialsDetailView?.readinessBadge({ level: "yellow" }) || ""}</span>
       </div>
       <span>${escapeHTML(job.city || "待补充")}</span>
       <span class="status-pill">${escapeHTML(job.operationsStatus || "在库")}</span>
@@ -924,11 +931,15 @@ function renderSourceJobRow(job) {
 
 function renderJobRow(job) {
   const introductionGap = departmentIntroductionGap(job);
+  const view = globalThis.JobMaterialsDetailView;
+  const outreach = outreachPresentation(job);
+  const duplicate = view?.duplicateJobLabel(job, state.data.jobs);
   return `
     <div class="job-list-row">
       <button class="job-title-button" type="button" data-action="view-job" data-id="${escapeHTML(job.id)}">
         <strong>${escapeHTML(job.organization)}｜${escapeHTML(job.role)}</strong>
         <small>${escapeHTML(jobSubtitle(job))}${introductionGap ? ` <span class="department-gap">· ${escapeHTML(introductionGap)}</span>` : ""}</small>
+        <span class="job-light-line">${view?.readinessBadge(outreach.status) || ""}${duplicate ? `<span class="job-duplicate-pill">${escapeHTML(duplicate)}</span>` : ""}</span>
       </button>
       <span>${escapeHTML(canonicalCityLabel(job.city))}</span>
       <span>${escapeHTML(job.updatedAt)}</span>
@@ -1158,13 +1169,15 @@ function renderEditor() {
     </div><section class="surface editor-content"><div class="editor-body">${renderEditorSection(job, "city")}</div></section>`);
     return;
   }
-  const section = state.editorSection;
+  if (state.inlineEditorJobId === job.id) return renderJobDetail(job.id, true);
+  page(renderJobEditorMarkup(job, state.editorSection));
+}
 
-  page(`
+function renderJobEditorMarkup(job, section, inline = false) {
+  return `
     <div class="page-heading">
       <div>
-        <p class="eyebrow">Review & Edit</p>
-        <h1>检查与编辑</h1>
+        ${inline ? '<h3>编辑原始字段</h3>' : '<p class="eyebrow">Review & Edit</p><h1>检查与编辑</h1>'}
         <p>${escapeHTML(job.organization)}｜${escapeHTML(job.role)} · 有什么保存什么，空内容不会展示。</p>
       </div>
       <div class="button-row">
@@ -1219,12 +1232,12 @@ function renderEditor() {
         </div>
       </div>
     </dialog>
-  `);
+  `;
 }
 
 function editorHint(section) {
   if (section === "application") return "从个人设置自动带入";
-  if (section === "communication") return "仅内部沟通参考 · 按当前岗位保存";
+  if (section === "communication") return "对外口播与内部核实清单分开 · 按当前岗位保存";
   if (section === "position") return "首屏简报与原有岗位定位分别维护";
   if (["position", "compensation", "policy"].includes(section)) return "以自由文字补充为主";
   return "资料框架，可直接补充";
@@ -1242,7 +1255,7 @@ function editorField(job, path, label, placeholder = "", options = {}) {
 
 function renderEditorSection(job, section) {
   if (section === "communication") {
-    return `<div class="editor-intro"><h2>沟通话术</h2><p>按当前岗位维护通用话术，并保留实际已发送示例。仅内部沟通参考，不进入“复制介绍”或 Word 导出；话术内容不代表真实沟通结果。</p></div><div class="editor-fields">
+    return `<div class="editor-intro"><h2>沟通话术</h2><p>短版、详版和口播的对外预览会隔离待核句。旧情景模板、核实清单及已发送示例仅供内部回看。</p></div><div class="editor-fields">
       ${WECHAT_FIELDS.map((field) => editorField(job, `sections.position.${field.key}`, field.label, field.placeholder, { textarea: true, span: true })).join("")}
       <h3 class="editor-group-title span-2">原有沟通话术</h3>
       ${editorField(job, "sections.position.communicationVersion", "更新时间 / 版本", "例如：2026-11-27 v1", { span: true })}
@@ -1400,6 +1413,7 @@ function saveWorkingJob() {
   state.sourceJobs = state.sourceJobs.filter((sourceJob) => sourceJob.id !== job.id);
   saveData();
   state.workingJob = null;
+  state.inlineEditorJobId = "";
   showToast("岗位资料已保存到资料库");
   navigate(`job/${job.id}`);
 }
@@ -1413,7 +1427,7 @@ function jobRecruitmentStage(job) {
   if (preContact) return { label: "人选预沟通", tone: "precontact", description: `院方拟申报 ${preContact[1]} 年高层次招聘，现阶段先沟通合适人选，正式安排待院方确认。` };
   return job.status === "draft"
     ? { label: "资料待补充", tone: "draft", description: "先核对岗位资料和招聘安排。" }
-    : { label: "资料已保存", tone: "saved", description: "招聘进展见下方作战简报。" };
+    : { label: "资料已保存", tone: "saved", description: "招聘安排与归档状态在这里维护。" };
 }
 
 function renderJobStage(job) {
@@ -1431,97 +1445,79 @@ function renderJobStage(job) {
   </div>`;
 }
 
-function renderJobDetail(id) {
+function outreachPresentation(job) {
+  // Missing or mismatched assets must never fall back to private text.
+  return globalThis.JobMaterialsOutreach?.buildOutreach(job) || {
+    identity: {}, highlights: [], scripts: {}, quarantined: [], introduction: "", status: { level: "yellow" },
+  };
+}
+
+function renderJobDetail(id, preserveEditorFocus = false) {
   const job = state.data.jobs.find((item) => item.id === id);
   if (!job) return navigate("jobs");
+  const output = outreachPresentation(job);
+  const view = globalThis.JobMaterialsDetailView;
   const position = job.sections?.position || {};
+  const duplicate = view?.duplicateJobLabel(job, state.data.jobs);
+  const editing = state.inlineEditorJobId === id && state.workingJob?.id === id;
   const updated = /^\d{4}-\d{2}-\d{2}$/.test(String(job.updatedAt || "")) ? escapeHTML(job.updatedAt) : "";
   const visibleSections = SECTION_ORDER.filter((key) => key === "application" || sectionHasContent(job, key)
     || (key === "city" && isNonBlank(job.city))
     || (key === "platform" && isNonBlank(position.briefPlatform))
     || (key === "position" && isNonBlank(position.briefTerms)));
-  const referenceSections = [...visibleSections.map((key) => [key, key === "platform" ? "医院与科室" : SECTION_LABELS[key]]), ["verification", "核验与溯源"]];
+  const { organization, department, role, city } = output.identity;
+  const focusSection = preserveEditorFocus ? state.editorSection : "";
 
   page(`
     <div class="detail-toolbar job-brief-toolbar">
       <div class="detail-meta">
         <button class="quiet-button" type="button" data-action="go-jobs">← 返回资料库</button>
         <span class="job-updated">资料更新 ${updated ? `<time datetime="${updated}">${updated}</time>` : "未记录"}</span>
-      </div>
-      <div class="job-toolbar-actions" role="group" aria-label="岗位资料操作">
-        <button class="quiet-button" type="button" data-action="ai-update" data-id="${escapeHTML(job.id)}">AI更新</button>
-        <button class="quiet-button" type="button" data-action="edit-job" data-id="${escapeHTML(job.id)}">编辑资料</button>
-        <button class="secondary-button" type="button" data-action="copy-job" data-id="${escapeHTML(job.id)}">复制介绍</button>
-        <button class="primary-button" type="button" data-action="export-word" data-id="${escapeHTML(job.id)}">导出Word</button>
+        ${duplicate ? `<span class="job-duplicate-pill">${escapeHTML(duplicate)}</span>` : ""}
       </div>
     </div>
 
-    <article class="surface job-document job-brief-document">
+    <article class="surface job-document job-brief-document outreach-document">
       <header class="document-hero job-brief-hero">
-        <div class="document-kicker">${escapeHTML(job.city)} · 岗位资料</div>
-        <h1>${escapeHTML(job.organization)}</h1>
-        <div class="document-role">${escapeHTML([job.department && !String(job.role || "").includes(job.department) && job.department, job.role, job.campus].filter(Boolean).join("｜"))}</div>
-        ${renderJobStage(job)}
+        <div class="document-kicker">${escapeHTML(city || "")}${city ? " · " : ""}岗位资料</div>
+        <h1>${escapeHTML(organization || "岗位资料")}</h1>
+        <div class="document-role">${escapeHTML([department && !String(role || "").includes(department) && department, role].filter(Boolean).join("｜"))}</div>
       </header>
-      <div class="document-content">
-        ${renderJobBrief(job)}
-        <div class="job-reference">
-          <div class="job-reference-heading">
-            <h2>完整资料</h2>
-            <nav class="job-reference-nav" aria-label="岗位资料目录">${referenceSections.map(([key, label]) => `<a href="#section-${key}" data-anchor="section-${key}">${label}</a>`).join("")}</nav>
+      <div class="document-content outreach-stages">
+        ${view?.renderRapidOutput(job, output) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
+        ${view?.renderBackground(job, {
+          safeText: (value) => globalThis.JobMaterialsOutreach?.outboundText(value) || "",
+          cityBrief: globalThis.JobMaterialsCityBrief,
+          province: cityProvince(job.city),
+        }) || ""}
+        <section class="outreach-stage outreach-maintenance" id="section-maintenance" aria-labelledby="maintenance-title">
+          <div class="outreach-stage-heading">
+            <div><p class="outreach-step">03 / 内部维护</p><h2 id="maintenance-title">内部档案与 AI 维护</h2></div>
           </div>
-          ${renderDetailSections(job, visibleSections)}
-          ${renderJobVerification(job)}
-        </div>
+          <details class="outreach-maintenance-fold" ${editing ? "open" : ""}>
+            <summary>查看原文、核实待办与维护入口</summary>
+            <div class="outreach-maintenance-body">
+              ${renderJobStage(job)}
+              ${view?.renderQuarantine(output.quarantined) || ""}
+              ${renderJobVerification(job)}
+              <details class="job-reference-fold"><summary><span>完整原始档案</span></summary>
+                <div class="job-reference-body outreach-archive">${renderDetailSections(job, visibleSections)}</div>
+              </details>
+              <div class="button-row outreach-maintenance-actions">
+                <button class="secondary-button" type="button" data-action="ai-update" data-id="${escapeHTML(job.id)}">AI 提示词更新</button>
+                ${editing ? "" : `<button class="secondary-button" type="button" data-action="edit-job-inline" data-id="${escapeHTML(job.id)}">编辑完整资料</button>`}
+              </div>
+              ${editing ? `<div id="inline-job-editor">${renderJobEditorMarkup(state.workingJob, state.editorSection, true)}</div>` : ""}
+            </div>
+          </details>
+        </section>
       </div>
     </article>
   `);
-}
-
-function conciseExistingText(value, limit = 90) {
-  const line = String(value || "").trim().split(/\n+/).find(Boolean) || "";
-  if (!line || /https?:\/\//i.test(line) || /^(?:来源|核验|统计公报|客户原话)/.test(line)) return "";
-  if ([...line].length <= limit) return line;
-  const sentence = line.match(/^.*?[。！？]/)?.[0] || "";
-  return [...sentence].length <= limit ? sentence : "";
-}
-
-function wechatCopyText(job, key) {
-  const value = String(job.sections?.position?.[key] || "").trim();
-  return key === "communicationWechatShort" && [...value].length > AI_WECHAT_SHORT_LIMIT ? "" : value;
-}
-
-function renderJobBrief(job) {
-  const position = job.sections?.position || {};
-  const direction = conciseExistingText(position.direction, 48);
-  const fallbacks = {
-    briefSummary: [job.role || job.department, direction && direction !== job.role ? direction : ""].filter(Boolean).join(" · "),
-    briefHighlights: conciseExistingText(position.recruitmentBackground) || conciseExistingText(job.sections?.platform?.platformAttractiveness),
-    briefAudience: conciseExistingText(position.positionSummary),
-  };
-  const shortText = wechatCopyText(job, "communicationWechatShort");
-  const longText = wechatCopyText(job, "communicationWechatLong");
-  const id = escapeHTML(job.id);
-
-  return `<section class="job-brief" id="section-brief" aria-labelledby="job-brief-title">
-    <div class="job-brief-heading">
-      <h2 id="job-brief-title">30秒作战简报</h2>
-      <button class="primary-button wechat-quick-copy" type="button" data-action="copy-wechat-short" data-id="${id}" ${shortText ? "" : 'disabled aria-describedby="wechat-copy-help"'}>一键复制微信话术</button>
-    </div>
-    <div class="job-brief-grid">
-      <dl class="job-brief-points">${BRIEF_FIELDS.map(({ key, label }) => {
-        const text = key === "briefVerification"
-          ? conciseExistingText(position[key], 120) || "完整问题见「核验与溯源」。"
-          : String(position[key] || "").trim() || fallbacks[key] || "待补充";
-        return `<div><dt>${label}</dt><dd>${escapeHTML(text)}</dd></div>`;
-      }).join("")}</dl>
-      <section class="job-wechat-card" aria-labelledby="job-wechat-title">
-        <div class="job-wechat-heading"><h3 id="job-wechat-title">微信破冰 · 短版</h3><span>${shortText ? `${[...shortText].length}字` : "150字内"}</span></div>
-        ${shortText ? `<p class="wechat-text">${escapeHTML(shortText)}</p>` : `<p class="wechat-text" id="wechat-copy-help">${isNonBlank(position.communicationWechatShort) ? "短版超过150字，请精简后再复制。" : "此岗还没有微信短版。可在「编辑资料 → 沟通话术」补充，或用「AI更新」起草。"}</p>`}
-        ${longText ? `<details class="wechat-long"><summary>展开微信详版</summary><p class="wechat-text">${escapeHTML(longText)}</p><button class="secondary-button compact-button" type="button" data-action="copy-wechat-long" data-id="${id}">复制详版</button></details>` : ""}
-      </section>
-    </div>
-  </section>`;
+  if (focusSection) {
+    const section = document.querySelector?.("#inline-job-editor .section-nav-button.active");
+    section?.focus({ preventScroll: true });
+  }
 }
 
 function detailFold(title, markup, options = {}) {
@@ -1727,10 +1723,10 @@ function renderDetailSections(job, visibleSections) {
       const version = String(position.communicationVersion || "").trim();
       const items = COMMUNICATION_FIELDS.filter((field) => isNonBlank(position[field.key]));
       return fold(`
-        <div class="communication-notice"><strong>仅内部沟通参考</strong><span>逐项展开、复制使用；情景模板不代表真实沟通结果。${version ? `　版本：${escapeHTML(version)}` : ""}</span></div>
+        <div class="communication-notice"><strong>仅内部沟通参考</strong><span>情景模板不代表真实沟通结果。请从上方对外输出台复制话术。${version ? `　版本：${escapeHTML(version)}` : ""}</span></div>
         ${items.length ? `<div class="communication-list">${items.map((field) => `<details class="communication-item">
           <summary>${escapeHTML(field.label)}</summary>
-          <div class="communication-item-body"><p>${escapeHTML(position[field.key])}</p><button class="secondary-button compact-button" type="button" data-action="copy-communication" data-id="${escapeHTML(job.id)}" data-field="${field.key}" aria-label="复制${escapeHTML(field.label)}">复制本条</button></div>
+          <div class="communication-item-body"><p>${escapeHTML(position[field.key])}</p></div>
         </details>`).join("")}</div>` : `<p class="data-note">微信短版和详版在首屏查看。</p>`}`);
     }
     const section = job.sections[key] || {};
@@ -2066,97 +2062,50 @@ function renderSettings() {
 }
 
 function plainText(job) {
-  const sections = [];
-  sections.push(`${job.organization}\n${job.department ? `${job.department}｜` : ""}${job.role}\n`);
-  const add = (title, text) => { if (text) sections.push(`${title}\n${text}\n`); };
-  const city = job.sections.city;
-  const cityText = [
-    city.summary,
-    city.gdpRank ? `经济排名：${city.gdpRank}` : "",
-    city.perCapitaGdp ? `人均GDP：${city.perCapitaGdp}` : "",
-    city.disposableIncome ? `居民人均可支配收入：${city.disposableIncome}` : "",
-    city.medicalCompetition,
-    city.housingComparison,
-    city.attractiveness,
-  ].filter(Boolean).join("\n");
-  add("一、城市概况", cityText);
-  const platform = job.sections.platform;
-  const departmentText = DEPARTMENT_PROFILE_FIELDS
-    .filter((field) => isNonBlank(platform[field]))
-    .map((field) => `${DEPARTMENT_PROFILE_LABELS[field]}：${platform[field]}`);
-  add("二、平台背景", [
-    platform.hospitalSummary,
-    platform.locationPosition,
-    platform.campusAccess,
-    platform.scaleComparison,
-    platform.platformAttractiveness,
-    ...departmentText,
-  ].filter(Boolean).join("\n"));
-  add("三、岗位定位", [job.sections.position.recruitmentBackground, job.sections.position.positionSummary].filter(Boolean).join("\n"));
-  const requirementText = Object.entries(job.sections.requirements)
-    .filter(([, value]) => value)
-    .map(([key, value]) => `${requirementLabel(key)}：${value}`)
-    .join("\n");
-  add("四、任职要求", requirementText);
-  add("五、薪酬与发展", [job.sections.compensation.salaryEmployment, job.sections.compensation.developmentSupport].filter(Boolean).join("\n"));
-  add("六、人才政策", job.sections.policy.text);
-  const settings = state.data.settings;
-  add("七、应聘方式", `${settings.applicationFlow}\n${settings.consultantTitle}：${settings.consultantName}\n联系电话：${settings.phone}\n微信：${settings.wechat}`);
-  return sections.join("\n");
-}
-
-function requirementLabel(key) {
-  return ({
-    direction: "专业方向", education: "学历要求", degree: "学位要求", title: "职称要求", age: "年龄范围",
-    qualifications: "执业资质", clinicalExperience: "临床经验", managementExperience: "管理经验",
-    disciplineExperience: "学科建设经验", clinicalSkills: "临床技术", research: "科研要求", teaching: "教学要求", other: "其他条件",
-  })[key] || key;
+  return outreachPresentation(job).introduction;
 }
 
 async function copyJob(job) {
-  try {
-    await navigator.clipboard.writeText(plainText(job));
-    showToast("完整岗位介绍已复制");
-  } catch {
-    showToast("浏览器未允许复制，请使用导出功能");
-  }
-}
-
-async function copyCommunication(job, fieldKey) {
-  const field = COMMUNICATION_FIELDS.find((item) => item.key === fieldKey);
-  const text = field ? String(job.sections?.position?.[field.key] || "") : "";
-  if (!text.trim()) return;
-  try {
-    await navigator.clipboard.writeText(text);
-    showToast(`${field.label}已复制`);
-  } catch {
-    showToast("浏览器未允许复制，请展开后手动选择正文复制");
-  }
-}
-
-async function copyWechat(job, fieldKey) {
-  const text = wechatCopyText(job, fieldKey);
+  const text = plainText(job);
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
-    showToast(fieldKey === "communicationWechatShort" ? "微信短版已复制" : "微信详版已复制");
+    showToast("对外岗位介绍已复制");
   } catch {
-    showToast("浏览器未允许复制，可选中话术正文手动复制");
+    showToast("浏览器未允许复制，可使用对外介绍预览或导出 Word");
+  }
+}
+
+async function copyOutreachScript(job, kind) {
+  if (!["short", "long", "phone"].includes(kind)) return;
+  const text = outreachPresentation(job).scripts[kind];
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast("已复制当前预览话术");
+  } catch {
+    showToast("浏览器未允许复制，可选中对外预览文字手动复制");
   }
 }
 
 function exportWord(job) {
-  const safeTitle = `${job.organization}_${job.role}`.replace(/[\\/:*?"<>|]/g, "_");
-  const content = plainText(job).split("\n").map((line) => line ? `<p>${escapeHTML(line)}</p>` : "<br>").join("");
-  const html = `<html><head><meta charset="utf-8"><style>body{font-family:PingFang SC,Microsoft YaHei,sans-serif;line-height:1.65;color:#243746;margin:42px}p{margin:0 0 8px}</style></head><body>${content}</body></html>`;
-  const blob = new Blob([html], { type: "application/msword;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement("a");
-  anchor.href = url;
-  anchor.download = `${safeTitle}.doc`;
-  anchor.click();
-  URL.revokeObjectURL(url);
-  showToast("岗位介绍已导出为Word兼容文件");
+  const module = globalThis.JobMaterialsOutreach;
+  const output = outreachPresentation(job);
+  if (!module || !output.introduction) return;
+  try {
+    const safeTitle = [output.identity.organization, output.identity.role]
+      .filter(Boolean).join("_").replace(/[\\/:*?"<>|]/g, "_").slice(0, 96) || "岗位对外介绍";
+    const blob = new Blob([module.createDocx(job)], { type: module.DOCX_MIME });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `${safeTitle}.docx`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    showToast("对外岗位介绍已导出为 Word");
+  } catch {
+    showToast("暂无法生成 Word 文件，可使用对外介绍预览");
+  }
 }
 
 function parseSmartIntake(rawText) {
@@ -2476,6 +2425,7 @@ document.addEventListener("click", (event) => {
   if (!actionButton) return;
   const { action, id, section } = actionButton.dataset;
 
+  if (action === "outreach-tab") return globalThis.JobMaterialsDetailView?.selectScriptTab(actionButton);
   if (action === "new-job") return navigate("new");
   if (action === "import-source-job") {
     const sourceJob = state.sourceJobs.find((job) => job.id === id);
@@ -2506,6 +2456,15 @@ document.addEventListener("click", (event) => {
     return navigate(sourceJob ? `organization/${encodeURIComponent(sourceJob.organization)}` : "organizations");
   }
   if (action === "edit-job") return navigate(`edit/${id}`);
+  if (action === "edit-job-inline") {
+    const job = state.data.jobs.find((item) => item.id === id);
+    if (!job || parseRoute().id !== id) return;
+    state.workingJob = clone(job);
+    state.editorSection = "communication";
+    state.inlineEditorJobId = id;
+    renderJobDetail(id, true);
+    return document.getElementById("inline-job-editor")?.scrollIntoView?.({ block: "start" });
+  }
   if (action === "archive-job") {
     const job = state.data.jobs.find((item) => item.id === id);
     if (!job || !window.confirm("确认停止本岗寻访并归档？工作台会将本岗设为暂停，岗位资料和历史仍保留。")) return;
@@ -2560,6 +2519,7 @@ document.addEventListener("click", (event) => {
     const returnRoute = state.cityEditorReturnRoute;
     state.workingJob = null;
     state.cityEditorReturnRoute = "";
+    state.inlineEditorJobId = "";
     if (returnRoute) return navigate(returnRoute);
     return navigate(existing ? `job/${id || parseRoute().id}` : "jobs");
   }
@@ -2599,14 +2559,9 @@ document.addEventListener("click", (event) => {
     if (job) copyJob(job);
     return;
   }
-  if (action === "copy-communication") {
+  if (action === "copy-outreach-script") {
     const job = state.data.jobs.find((item) => item.id === id);
-    if (job) void copyCommunication(job, actionButton.dataset.field);
-    return;
-  }
-  if (action === "copy-wechat-short" || action === "copy-wechat-long") {
-    const job = state.data.jobs.find((item) => item.id === id);
-    if (job) void copyWechat(job, action === "copy-wechat-short" ? "communicationWechatShort" : "communicationWechatLong");
+    if (job) void copyOutreachScript(job, actionButton.dataset.script);
     return;
   }
   if (action === "export-word") {
@@ -2652,8 +2607,21 @@ document.addEventListener("click", (event) => {
       }
     }
     dialog.close();
+    if (!cityOnly && parseRoute().name === "job" && parseRoute().id === job.id) {
+      state.inlineEditorJobId = job.id;
+      renderJobDetail(job.id, true);
+      return document.getElementById("inline-job-editor")?.scrollIntoView?.({ block: "start" });
+    }
     return navigate(`edit/${job.id}`);
   }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (!activeWorkspace?.ready || !["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
+  const tab = event.target.closest?.('[data-action="outreach-tab"]');
+  if (!tab) return;
+  event.preventDefault();
+  globalThis.JobMaterialsDetailView?.selectScriptTab(tab, event.key);
 });
 
 document.addEventListener("input", (event) => {
