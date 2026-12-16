@@ -13,12 +13,12 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  color: var(--dxy-brand-hover);
+  color: var(--dxy-brand-fg);
   text-decoration: none;
   white-space: nowrap;
 }
 
-.materials-system-link:hover { color: var(--dxy-brand); }
+.materials-system-link:hover { color: var(--dxy-brand-fg); }
 .app-header .header-profile-copy { min-width: 0; }
 .app-header .header-profile-copy strong {
   overflow: hidden;
@@ -69,7 +69,7 @@
   overflow-wrap: anywhere;
 }
 
-.outreach-document .document-kicker { color: var(--dxy-brand-hover); }
+.outreach-document .document-kicker { color: var(--dxy-brand-fg); }
 .outreach-document .document-role { color: var(--dxy-muted); }
 
 .job-brief-document .document-content.materials-detail-grid {
@@ -119,7 +119,7 @@
 }
 
 .materials-detail-grid .outreach-stage-heading p { color: var(--dxy-muted); }
-.materials-detail-grid .outreach-stage-heading .outreach-step { color: var(--dxy-brand-hover); }
+.materials-detail-grid .outreach-stage-heading .outreach-step { color: var(--dxy-brand-fg); }
 
 .materials-teleprompter .outreach-overview {
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -133,7 +133,7 @@
   background: var(--dxy-brand-tint);
 }
 
-.outreach-highlight span { color: var(--dxy-brand-hover); }
+.outreach-highlight span { color: var(--dxy-brand-fg); }
 .outreach-highlight p { font-variant-numeric: tabular-nums; }
 
 .materials-teleprompter .outreach-scripts {
@@ -166,7 +166,7 @@
 
 .materials-teleprompter .outreach-tabs button[aria-selected="true"] {
   border-color: var(--dxy-border);
-  color: var(--dxy-brand-hover);
+  color: var(--dxy-brand-fg);
   background: var(--dxy-surface);
   box-shadow: var(--dxy-shadow);
 }
@@ -186,7 +186,7 @@
 .outreach-count {
   padding: 2px 6px;
   border-radius: 999px;
-  color: var(--dxy-brand-hover);
+  color: var(--dxy-brand-fg);
   background: var(--dxy-brand-tint);
 }
 
@@ -197,7 +197,7 @@
 }
 
 .materials-teleprompter .outreach-document-preview { border-radius: var(--dxy-card-radius); }
-.materials-teleprompter .outreach-document-preview > summary { color: var(--dxy-brand-hover); }
+.materials-teleprompter .outreach-document-preview > summary { color: var(--dxy-brand-fg); }
 .materials-teleprompter .outreach-document-preview > .outreach-empty { padding-inline: 13px; }
 .outreach-copy-introduction { margin: 0 13px 12px; }
 
@@ -239,7 +239,7 @@
 }
 
 .materials-reference-column .outreach-background-item :is(dt, h3),
-.materials-reference-column .outreach-background-note strong { color: var(--dxy-brand-hover); }
+.materials-reference-column .outreach-background-note strong { color: var(--dxy-brand-fg); }
 .materials-reference-column .outreach-background-item :is(dd, p) { font-size: 13px; }
 .materials-reference-column .outreach-background-note {
   margin: 0 var(--dxy-card-padding) var(--dxy-card-padding);
