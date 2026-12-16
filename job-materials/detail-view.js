@@ -6,6 +6,12 @@
     { key: "long", title: "微信详版（深入沟通）", copy: "复制微信详版" },
     { key: "phone", title: "电话口播（30秒提纲）", copy: "复制电话口播" },
   ]);
+  const overviewCards = Object.freeze([
+    ["编制／身份", "编制／身份"],
+    ["年薪／安家费", "薪酬与安家费"],
+    ["专科等级", "平台／专科"],
+    ["核心要求", "核心门槛"],
+  ]);
   const statusText = Object.freeze({
     green: "绿灯 · 三件套齐备",
     yellow: "黄灯 · 资料待补或有合成稿",
@@ -36,24 +42,19 @@
 
   function renderRapidOutput(job, output) {
     const id = escape(job.id);
-    const highlights = output.highlights || [];
+    const highlights = new Map((output.highlights || []).map(({ label, text }) => [label, text]));
     const introduction = output.introduction || "";
     return `<section class="outreach-stage" id="section-outreach" aria-labelledby="outreach-title">
       <div class="outreach-stage-heading">
-        <div>
-          <p class="outreach-step">01 / 对外输出</p>
+        <div><p class="outreach-step">01 / 顾问提词器</p>
           <h2 id="outreach-title">顾问实战输出台</h2>
-          <p>这里的预览与复制、下载内容一致。</p>
-        </div>
-        <div class="job-toolbar-actions" role="group" aria-label="对外输出">
-          <button class="secondary-button" type="button" data-action="copy-job" data-id="${id}" ${introduction ? "" : "disabled"}>复制介绍</button>
-          <button class="primary-button" type="button" data-action="export-word" data-id="${id}" ${introduction ? "" : "disabled"}>导出 Word（.docx）</button>
-        </div>
+          <p>话术按当前选项复制，Word 与完整介绍预览一致。</p></div>
       </div>
       <div class="outreach-overview" aria-label="顾问速览">
-        ${highlights.length ? highlights.map(({ label, text }) =>
-          `<div class="outreach-highlight"><span>${escape(label)}</span><p>${escape(text)}</p></div>`).join("")
-          : '<p class="outreach-empty">暂未录入可用于对外介绍的要点。</p>'}
+        ${overviewCards.map(([label, field]) => {
+          const text = highlights.get(field);
+          return `<div class="outreach-highlight"><span>${escape(label)}</span><p${text ? "" : ' class="outreach-empty"'}>${text ? escape(text) : "暂无对外口径"}</p></div>`;
+        }).join("")}
       </div>
       <div class="outreach-scripts">
         <div role="tablist" class="outreach-tabs" aria-label="对外话术">
@@ -65,14 +66,20 @@
           const content = output.scripts?.[key] || "";
           return `<section id="outreach-panel-${key}" role="tabpanel" aria-labelledby="outreach-tab-${key}"
               tabindex="0" ${index === 0 ? "" : "hidden"} class="outreach-script-panel">
-            <div class="outreach-script-heading"><h3>${title}</h3>
-              ${key === "phone" && output.phoneGenerated && content ? '<span class="outreach-draft">自动合成 · 先预览</span>' : ""}
-              ${key === "short" && content ? `<span class="outreach-count">${[...content].length} / 150 字</span>` : ""}
+            <div class="outreach-script-heading">
+              <div class="outreach-script-caption"><h3>${title}</h3>
+                ${key === "phone" && output.phoneGenerated && content ? '<span class="outreach-draft">自动合成 · 先预览</span>' : ""}
+                ${key === "short" && content ? `<span class="outreach-count">${[...content].length} / 150 字</span>` : ""}
+              </div>
+              <div class="outreach-script-actions" role="group" aria-label="对外输出">
+                <button class="primary-button compact-button" type="button" data-action="copy-outreach-script"
+                  data-script="${key}" data-id="${id}" aria-label="一键复制话术（${copy}）" ${content ? "" : "disabled"}>一键复制话术</button>
+                <button class="secondary-button compact-button" type="button" data-action="export-word"
+                  aria-label="导出纯净 Word（.docx）" data-id="${id}" ${introduction ? "" : "disabled"}>导出纯净 Word</button>
+              </div>
             </div>
             <p class="${content ? "outreach-script-text" : "outreach-empty"}">${content
               ? escape(content) : "暂无可复制文字，核对后可在内部维护区补充。"}</p>
-            <button class="secondary-button compact-button" type="button" data-action="copy-outreach-script"
-              data-script="${key}" data-id="${id}" ${content ? "" : "disabled"}>${copy}</button>
           </section>`;
         }).join("")}
       </div>
@@ -80,6 +87,8 @@
         <summary>查看完整对外介绍预览</summary>
         <p class="${introduction ? "outreach-script-text" : "outreach-empty"}">${introduction
           ? escape(introduction) : "暂无可导出的内容。"}</p>
+        <button class="secondary-button compact-button outreach-copy-introduction" type="button" data-action="copy-job"
+          data-id="${id}" ${introduction ? "" : "disabled"}>复制介绍</button>
       </details>
     </section>`;
   }
@@ -103,7 +112,7 @@
     tabs[next].focus();
   }
 
-  function renderBackground(job, { safeText, cityBrief, province }) {
+  function renderBackground(job, { safeText, cityBrief, province, highlights = [] }) {
     const platform = job.sections?.platform || {};
     const city = job.sections?.city || {};
     const facts = [
@@ -128,28 +137,31 @@
     }).join("");
     const factMarkup = facts.map(([label, value]) =>
       `<div class="outreach-background-item"><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join("");
+    const settlingSupport = safeText(highlights.find(({ label, text }) => label === "薪酬与安家费" && /安家/.test(text))?.text);
     return `<section class="outreach-stage outreach-background" id="section-background" aria-labelledby="background-title">
       <div class="outreach-stage-heading"><div>
         <p class="outreach-step">02 / 关联背景</p><h2 id="background-title">岗位背景速查</h2>
         <p>共享档案随岗位展示；完整资料和原始来源在下方内部区。</p>
       </div></div>
-      <details class="outreach-background-card" id="quick-platform"><summary>医院与科室硬实力</summary>
+      <details class="outreach-background-card" id="quick-platform" open><summary>医院与科室硬实力</summary>
         <dl class="outreach-background-grid">${factMarkup || '<div class="outreach-empty">尚无可展示的指标。</div>'}</dl>
       </details>
-      <details class="outreach-background-card" id="quick-city"><summary>城市与安居环境</summary>
+      <details class="outreach-background-card" id="quick-city" open><summary>城市与安居环境</summary>
         <div class="outreach-background-grid">${cityMarkup || '<p class="outreach-empty">尚无可展示的城市资料。</p>'}</div>
-        <p class="outreach-background-note">安家费购买力请按院方已确认金额与同口径住房成本核对。</p>
+        <div class="outreach-background-note"><strong>安家费购买力</strong>
+          ${settlingSupport ? `<p>${escape(settlingSupport)}</p>` : "<p>暂无可展示的院方安家费口径。</p>"}
+          <p>按院方已确认金额与同口径住房成本对照。</p></div>
       </details>
     </section>`;
   }
 
   function renderQuarantine(entries = []) {
-    return `<details class="job-reference-fold" id="section-quarantined">
-      <summary><span>内部待核句（${entries.length}）</span></summary>
-      <div class="job-reference-body">${entries.length ? `<ul class="outreach-quarantine">${entries.map((item) =>
+    return `<section class="internal-reference-card" id="section-quarantined">
+      <h3>内部待核句（${entries.length}）</h3>
+      <div>${entries.length ? `<ul class="outreach-quarantine">${entries.map((item) =>
         `<li><strong>${escape(item.label || item.field)}</strong><p>${escape(item.text)}</p></li>`).join("")}</ul>`
         : '<p class="data-note">本页暂未拦截待核句。</p>'}</div>
-    </details>`;
+    </section>`;
   }
 
   const api = Object.freeze({

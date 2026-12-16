@@ -1,0 +1,298 @@
+/* Materials-only layout. The colors, metrics, and global header come from styles.css. */
+.app-shell:has(.dxy-global-header) .app-body {
+  min-height: calc(100dvh - var(--dxy-header-height, 64px));
+}
+
+.app-shell:has(.dxy-global-header) .app-sidebar {
+  top: var(--dxy-header-height, 64px);
+  height: calc(100dvh - var(--dxy-header-height, 64px));
+}
+
+.app-header.dxy-global-header .mobile-menu { display: none; }
+.materials-system-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--dxy-brand-hover);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.materials-system-link:hover { color: var(--dxy-brand); }
+.app-header .header-profile-copy { min-width: 0; }
+.app-header .header-profile-copy strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.app-header.dxy-global-header .cloud-sync i { flex: 0 0 6px; }
+.app-header.dxy-global-header .cloud-sync > span {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.job-list .job-list-row,
+.source-job-list .job-list-row { min-height: 64px; font-variant-numeric: tabular-nums; }
+.job-list-row .job-title-button { min-width: 0; overflow-wrap: anywhere; }
+.job-list-row .job-title-button:focus-visible { outline-offset: 3px; border-radius: var(--dxy-control-radius); }
+.job-group-heading,
+.job-brief-toolbar .job-updated,
+.outreach-stage dd,
+.outreach-stage time,
+.outreach-count { font-variant-numeric: tabular-nums; }
+
+.job-document.outreach-document {
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.outreach-document .job-brief-hero {
+  margin-bottom: var(--dxy-space);
+  padding: var(--dxy-card-padding);
+  border: 1px solid var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-surface);
+  box-shadow: var(--dxy-shadow);
+}
+
+.outreach-document .job-brief-hero h1 {
+  margin: 4px 0;
+  color: var(--dxy-ink);
+  font-family: inherit;
+  font-size: clamp(22px, 2.6vw, 32px);
+  font-weight: 700;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.outreach-document .document-kicker { color: var(--dxy-brand-hover); }
+.outreach-document .document-role { color: var(--dxy-muted); }
+
+.job-brief-document .document-content.materials-detail-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+  align-items: start;
+  gap: var(--dxy-space);
+  padding: 0;
+}
+
+.materials-teleprompter {
+  position: sticky;
+  top: calc(var(--dxy-header-height, 64px) + var(--dxy-space));
+  min-width: 0;
+  max-height: calc(100dvh - var(--dxy-header-height, 64px) - 2 * var(--dxy-space));
+  overflow: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  padding: var(--dxy-card-padding);
+  border: 1px solid var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-surface);
+  box-shadow: var(--dxy-shadow);
+}
+
+.materials-reference-column {
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: var(--dxy-space);
+}
+
+.materials-detail-grid .outreach-stage {
+  min-width: 0;
+  scroll-margin-top: calc(var(--dxy-header-height, 64px) + var(--dxy-space));
+}
+
+.materials-detail-grid .outreach-stage + .outreach-stage { padding-top: 0; border-top: 0; }
+.materials-detail-grid .outreach-stage-heading { margin: 0 0 12px; }
+.materials-detail-grid .outreach-stage-heading h2 {
+  margin: 3px 0 4px;
+  color: var(--dxy-ink);
+  font-family: inherit;
+  font-size: clamp(17px, 1.9vw, 22px);
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.materials-detail-grid .outreach-stage-heading p { color: var(--dxy-muted); }
+.materials-detail-grid .outreach-stage-heading .outreach-step { color: var(--dxy-brand-hover); }
+
+.materials-teleprompter .outreach-overview {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.materials-teleprompter .outreach-highlight {
+  padding: 10px 11px;
+  border-color: var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-brand-tint);
+}
+
+.outreach-highlight span { color: var(--dxy-brand-hover); }
+.outreach-highlight p { font-variant-numeric: tabular-nums; }
+
+.materials-teleprompter .outreach-scripts {
+  margin: var(--dxy-space) 0 12px;
+  border: 0;
+  border-radius: 0;
+  overflow: visible;
+}
+
+.materials-teleprompter .outreach-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  margin-bottom: 8px;
+  border: 1px solid var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-brand-tint);
+}
+
+.materials-teleprompter .outreach-tabs button {
+  min-height: 40px;
+  padding: 6px 4px;
+  border-radius: var(--dxy-control-radius);
+  color: var(--dxy-muted);
+  font-size: 12px;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.materials-teleprompter .outreach-tabs button[aria-selected="true"] {
+  border-color: var(--dxy-border);
+  color: var(--dxy-brand-hover);
+  background: var(--dxy-surface);
+  box-shadow: var(--dxy-shadow);
+}
+
+.materials-teleprompter .outreach-script-panel {
+  padding: 12px;
+  border: 1px solid var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-surface);
+}
+
+.outreach-script-caption { display: grid; justify-items: start; gap: 3px; }
+.materials-teleprompter .outreach-script-heading h3 { color: var(--dxy-ink); }
+.outreach-script-actions { display: flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; margin-left: auto; }
+.outreach-script-actions button { min-height: 36px; padding-inline: 8px; font-size: 11px; }
+.outreach-draft,
+.outreach-count {
+  padding: 2px 6px;
+  border-radius: 999px;
+  color: var(--dxy-brand-hover);
+  background: var(--dxy-brand-tint);
+}
+
+.materials-teleprompter .outreach-script-text {
+  color: var(--dxy-ink);
+  font-size: 14px;
+  line-height: 1.8;
+}
+
+.materials-teleprompter .outreach-document-preview { border-radius: var(--dxy-card-radius); }
+.materials-teleprompter .outreach-document-preview > summary { color: var(--dxy-brand-hover); }
+.materials-teleprompter .outreach-document-preview > .outreach-empty { padding-inline: 13px; }
+.outreach-copy-introduction { margin: 0 13px 12px; }
+
+.materials-reference-column .outreach-background-card,
+.materials-reference-column .outreach-maintenance-fold {
+  margin: 0;
+  border-color: var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-surface);
+  box-shadow: var(--dxy-shadow);
+}
+
+.materials-reference-column .outreach-background-card + .outreach-background-card,
+.materials-reference-column .outreach-maintenance-fold + .outreach-maintenance-fold { margin-top: var(--dxy-space); }
+
+.materials-reference-column .outreach-background-card > summary,
+.materials-reference-column .outreach-maintenance-fold > summary {
+  padding: 15px var(--dxy-card-padding);
+  border-radius: inherit;
+  color: var(--dxy-ink);
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.materials-reference-column .outreach-maintenance-fold > summary:hover,
+.materials-reference-column .outreach-background-card > summary:hover { background: var(--dxy-brand-tint); }
+
+.materials-reference-column .outreach-background-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px 12px;
+  padding: 2px var(--dxy-card-padding) var(--dxy-card-padding);
+}
+
+.materials-reference-column .outreach-background-item {
+  padding: 11px 12px;
+  border-color: var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-canvas);
+}
+
+.materials-reference-column .outreach-background-item :is(dt, h3),
+.materials-reference-column .outreach-background-note strong { color: var(--dxy-brand-hover); }
+.materials-reference-column .outreach-background-item :is(dd, p) { font-size: 13px; }
+.materials-reference-column .outreach-background-note {
+  margin: 0 var(--dxy-card-padding) var(--dxy-card-padding);
+  padding: 10px 12px;
+  border-radius: var(--dxy-card-radius);
+  color: var(--dxy-muted);
+  background: var(--dxy-brand-tint);
+  line-height: 1.65;
+}
+.outreach-background-note p { margin: 3px 0 0; }
+
+.materials-reference-column .outreach-maintenance-body {
+  padding: 2px var(--dxy-card-padding) var(--dxy-card-padding);
+}
+
+.internal-reference-card {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--dxy-border);
+  border-radius: var(--dxy-card-radius);
+  background: var(--dxy-canvas);
+}
+.internal-reference-card > h3 { margin: 0 0 8px; color: var(--dxy-ink); font-size: 14px; }
+.internal-reference-card .outreach-quarantine strong { color: var(--dxy-danger-fg); }
+.materials-reference-column #inline-job-editor :is(.editor-layout, .editor-fields) {
+  grid-template-columns: minmax(0, 1fr);
+}
+.materials-reference-column #inline-job-editor .editor-fields .span-2 { grid-column: auto; }
+.materials-reference-column #inline-job-editor .section-nav {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 860px) {
+  .job-brief-document .document-content.materials-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .materials-teleprompter { position: static; max-height: none; overflow: visible; }
+}
+
+@media (max-width: 720px) {
+  .app-header.dxy-global-header .mobile-menu { display: inline-flex; }
+  .app-shell:has(.dxy-global-header) .app-sidebar { height: auto; visibility: hidden; }
+  .app-shell:has(.dxy-global-header) .app-sidebar.open { visibility: visible; }
+  .materials-system-link > span:last-child { display: none; }
+}
+
+@media (max-width: 430px) {
+  .materials-teleprompter { padding: var(--dxy-space); }
+  .materials-reference-column .outreach-background-grid { grid-template-columns: minmax(0, 1fr); }
+  .outreach-script-actions { margin-left: 0; justify-content: flex-start; }
+}
+
+@media print {
+  .job-brief-document .document-content.materials-detail-grid { display: block; }
+  .materials-teleprompter { position: static; max-height: none; overflow: visible; }
+  .materials-reference-column { display: none !important; }
+}

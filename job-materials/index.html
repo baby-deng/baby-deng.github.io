@@ -5,28 +5,29 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="description" content="医疗猎头岗位资料管理平台">
     <title>医疗岗位资料平台</title>
-    <link rel="stylesheet" href="./styles.css?v=16">
+    <link rel="stylesheet" href="./styles.css?v=17">
+    <link rel="stylesheet" href="./layout.css?v=1">
   </head>
   <body>
     <div class="app-shell">
-      <header class="app-header">
-        <button class="mobile-menu" id="mobile-menu" type="button" aria-label="打开导航">☰</button>
-        <button class="brand" type="button" data-route="jobs" aria-label="返回岗位资料库">
-          <span class="brand-mark">医</span>
-          <span class="brand-copy">
-            <strong>医疗岗位资料平台</strong>
-            <small>丁香园猎头工作资料库</small>
-          </span>
+      <header class="app-header dxy-global-header">
+        <button class="brand dxy-global-brand" type="button" data-route="jobs" aria-label="返回岗位资料库">
+          <span class="brand-mark dxy-global-brand-mark" aria-hidden="true">丁</span>
+          <span class="brand-copy"><strong class="dxy-global-brand-title">丁香园猎头工作台</strong></span>
         </button>
-        <div class="header-profile">
-          <a class="workbench-back-link" href="/" aria-label="返回主站岗位运营台">↗ 岗位运营台</a>
-          <span class="cloud-sync connecting" id="cloud-sync-status"><i></i><span>正在连接云端</span></span>
-          <span class="header-profile-copy">
-            <strong id="header-consultant-name">招聘顾问</strong>
-            <small>丁香园猎头顾问</small>
+        <nav class="dxy-global-nav" aria-label="工作台主导航">
+          <a href="/" aria-label="返回主站岗位运营台">岗位运营台</a>
+          <a href="/?view=operations">人选推进中心</a>
+          <a href="/job-materials/" aria-current="page">资料与话术库</a>
+        </nav>
+        <div class="header-profile dxy-global-tools">
+          <button class="mobile-menu dxy-global-action" id="mobile-menu" type="button" aria-label="打开导航" aria-controls="app-sidebar" aria-expanded="false"><span aria-hidden="true">☰</span></button>
+          <span class="cloud-sync dxy-global-status connecting" id="cloud-sync-status" role="status"><i aria-hidden="true"></i><span>正在连接云端</span></span>
+          <span class="header-profile-copy dxy-global-account">
+            <strong id="header-consultant-name" data-account-name>招聘顾问</strong>
+            <button class="logout-button dxy-global-action" type="button" data-action="logout">退出登录</button>
           </span>
-          <span class="profile-avatar" aria-hidden="true">顾</span>
-          <button class="logout-button" type="button" data-action="logout">退出</button>
+          <a class="materials-system-link dxy-global-action" href="/?view=jobs#system-sync" aria-label="系统与主库同步"><span aria-hidden="true">⚙</span><span>系统与主库同步</span></a>
         </div>
       </header>
 
@@ -65,7 +66,7 @@
     <script src="./cloud.js?v=5"></script>
     <script src="./city-brief.js?v=2"></script>
     <script src="./outreach.js?v=1"></script>
-    <script src="./detail-view.js?v=1"></script>
-    <script src="./app.js?v=25"></script>
+    <script src="./detail-view.js?v=2"></script>
+    <script src="./app.js?v=26"></script>
   </body>
 </html>

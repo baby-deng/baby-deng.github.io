@@ -386,7 +386,7 @@ async function flushCloudSave(workspace) {
 function setCloudStatus(label, className = "") {
   const element = document.getElementById("cloud-sync-status");
   if (!element) return;
-  element.className = `cloud-sync ${className}`.trim();
+  element.className = `cloud-sync dxy-global-status ${className}`.trim();
   const text = element.querySelector("span");
   if (text) text.textContent = label;
 }
@@ -787,6 +787,7 @@ function renderRoute() {
   if (name !== "edit") state.cityEditorReturnRoute = "";
   setActiveNav(name);
   document.getElementById("app-sidebar").classList.remove("open");
+  document.getElementById("mobile-menu")?.setAttribute?.("aria-expanded", "false");
   document.getElementById("header-consultant-name").textContent = state.data.settings.consultantName;
 
   if (name === "new") return renderNewJob(id);
@@ -1483,34 +1484,44 @@ function renderJobDetail(id, preserveEditorFocus = false) {
         <h1>${escapeHTML(organization || "岗位资料")}</h1>
         <div class="document-role">${escapeHTML([department && !String(role || "").includes(department) && department, role].filter(Boolean).join("｜"))}</div>
       </header>
-      <div class="document-content outreach-stages">
-        ${view?.renderRapidOutput(job, output) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
-        ${view?.renderBackground(job, {
-          safeText: (value) => globalThis.JobMaterialsOutreach?.outboundText(value) || "",
-          cityBrief: globalThis.JobMaterialsCityBrief,
-          province: cityProvince(job.city),
-        }) || ""}
-        <section class="outreach-stage outreach-maintenance" id="section-maintenance" aria-labelledby="maintenance-title">
-          <div class="outreach-stage-heading">
-            <div><p class="outreach-step">03 / 内部维护</p><h2 id="maintenance-title">内部档案与 AI 维护</h2></div>
-          </div>
-          <details class="outreach-maintenance-fold" ${editing ? "open" : ""}>
-            <summary>查看原文、核实待办与维护入口</summary>
-            <div class="outreach-maintenance-body">
-              ${renderJobStage(job)}
-              ${view?.renderQuarantine(output.quarantined) || ""}
-              ${renderJobVerification(job)}
-              <details class="job-reference-fold"><summary><span>完整原始档案</span></summary>
-                <div class="job-reference-body outreach-archive">${renderDetailSections(job, visibleSections)}</div>
-              </details>
-              <div class="button-row outreach-maintenance-actions">
-                <button class="secondary-button" type="button" data-action="ai-update" data-id="${escapeHTML(job.id)}">AI 提示词更新</button>
-                ${editing ? "" : `<button class="secondary-button" type="button" data-action="edit-job-inline" data-id="${escapeHTML(job.id)}">编辑完整资料</button>`}
-              </div>
-              ${editing ? `<div id="inline-job-editor">${renderJobEditorMarkup(state.workingJob, state.editorSection, true)}</div>` : ""}
+      <div class="document-content outreach-stages materials-detail-grid">
+        <div class="materials-teleprompter">
+          ${view?.renderRapidOutput(job, output) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
+        </div>
+        <div class="materials-reference-column">
+          ${view?.renderBackground(job, {
+            safeText: (value) => globalThis.JobMaterialsOutreach?.outboundText(value) || "",
+            cityBrief: globalThis.JobMaterialsCityBrief,
+            province: cityProvince(job.city),
+            highlights: output.highlights,
+          }) || ""}
+          <section class="outreach-stage outreach-maintenance" id="section-maintenance" aria-labelledby="maintenance-title">
+            <div class="outreach-stage-heading">
+              <div><p class="outreach-step">03 / 仅供内部使用</p><h2 id="maintenance-title">内部档案与 AI 维护</h2></div>
             </div>
-          </details>
-        </section>
+            <details class="outreach-maintenance-fold" id="internal-review-card">
+              <summary>内部待核清单与客户原话</summary>
+              <div class="outreach-maintenance-body">
+                ${view?.renderQuarantine(output.quarantined) || ""}
+                ${renderJobVerification(job, true)}
+                <details class="job-reference-fold"><summary><span>完整原始档案</span></summary>
+                  <div class="job-reference-body outreach-archive">${renderDetailSections(job, visibleSections)}</div>
+                </details>
+              </div>
+            </details>
+            <details class="outreach-maintenance-fold" id="internal-edit-card"${editing ? " open" : ""}>
+              <summary>AI 更新与完整字段编辑</summary>
+              <div class="outreach-maintenance-body">
+                ${renderJobStage(job)}
+                <div class="button-row outreach-maintenance-actions">
+                  <button class="secondary-button" type="button" data-action="ai-update" data-id="${escapeHTML(job.id)}">AI 提示词更新</button>
+                  ${editing ? "" : `<button class="secondary-button" type="button" data-action="edit-job-inline" data-id="${escapeHTML(job.id)}">编辑完整资料</button>`}
+                </div>
+                ${editing ? `<div id="inline-job-editor">${renderJobEditorMarkup(state.workingJob, state.editorSection, true)}</div>` : ""}
+              </div>
+            </details>
+          </section>
+        </div>
       </div>
     </article>
   `);
@@ -1527,7 +1538,7 @@ function detailFold(title, markup, options = {}) {
   </details>`;
 }
 
-function renderJobVerification(job) {
+function renderJobVerification(job, embedded = false) {
   const position = job.sections?.position || {};
   const parts = [
     ["沟通与核实重点", position.briefVerification],
@@ -1536,7 +1547,8 @@ function renderJobVerification(job) {
   ].filter(([, value]) => isNonBlank(value));
   const markup = parts.length ? parts.map(([label, value]) => referencePanel(label, value)).join("")
     : `<p class="data-note">暂无单独记录的核验资料；如原档案中标有来源，可展开对应栏目查看。</p>`;
-  return detailFold("核验与溯源", markup, { id: "section-verification" });
+  return embedded ? `<section class="internal-reference-card" id="section-verification"><h3>核验与溯源</h3>${markup}</section>`
+    : detailFold("核验与溯源", markup, { id: "section-verification" });
 }
 
 function sectionTitle(number, title) {
@@ -2671,8 +2683,9 @@ document.addEventListener("submit", (event) => {
   }
 });
 
-document.getElementById("mobile-menu").addEventListener("click", () => {
-  document.getElementById("app-sidebar").classList.toggle("open");
+document.getElementById("mobile-menu").addEventListener("click", (event) => {
+  const open = document.getElementById("app-sidebar").classList.toggle("open");
+  event.currentTarget.setAttribute("aria-expanded", String(open));
 });
 
 window.addEventListener("hashchange", renderRoute);
