@@ -86,10 +86,10 @@ const DEPARTMENT_PROFILE_LABELS = {
 };
 
 const DEFAULT_SETTINGS = {
-  consultantName: "汤梦竹",
+  consultantName: "招聘顾问",
   consultantTitle: "丁香园猎头顾问",
-  phone: "18257505728",
-  wechat: "18257505728",
+  phone: "",
+  wechat: "",
   applicationFlow:
     "有意向可先与猎头顾问沟通岗位情况。经本人同意后向医院推荐，并协助安排医院沟通、面试及后续录用和入职流程。",
 };
@@ -2143,8 +2143,8 @@ function renderSettings() {
         <div class="form-grid">
           ${inputField("consultantName", "顾问姓名", "", settings.consultantName, true)}
           ${inputField("consultantTitle", "身份", "", settings.consultantTitle, true)}
-          ${inputField("phone", "联系电话", "", settings.phone, true)}
-          ${inputField("wechat", "微信", "", settings.wechat, true)}
+          ${inputField("phone", "联系电话", "", settings.phone)}
+          ${inputField("wechat", "微信", "", settings.wechat)}
           <div class="field-group full"><label for="applicationFlow">统一应聘流程</label><textarea class="field-textarea" id="applicationFlow" name="applicationFlow">${escapeHTML(settings.applicationFlow)}</textarea></div>
         </div>
         <div class="button-row" style="margin-top:16px"><button class="primary-button" type="submit">保存个人设置</button></div>
