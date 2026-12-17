@@ -1453,6 +1453,22 @@ function outreachPresentation(job) {
   };
 }
 
+function outreachExperts(job) {
+  const parse = globalThis.JobMaterialsExpertIcebreaker?.parseExpertIcebreakers;
+  const filter = globalThis.JobMaterialsOutreach?.outboundText;
+  const source = job.sections?.position?.communicationFirstContact;
+  // A stale asset or missing source is a generic-only presentation.
+  return parse && filter && typeof source === "string" ? parse(source, filter) : [];
+}
+
+function selectedOutreachPresentation(job, selection = "") {
+  const generic = outreachPresentation(job);
+  if (selection === "") return generic;
+  if (!/^(?:0|[1-9]\d*)$/.test(selection)) return null;
+  const expert = outreachExperts(job)[Number(selection)];
+  return expert ? { ...generic, scripts: expert.scripts, phoneGenerated: false } : null;
+}
+
 function renderJobDetail(id, preserveEditorFocus = false) {
   const job = state.data.jobs.find((item) => item.id === id);
   if (!job) return navigate("jobs");
@@ -1486,7 +1502,7 @@ function renderJobDetail(id, preserveEditorFocus = false) {
       </header>
       <div class="document-content outreach-stages materials-detail-grid">
         <div class="materials-teleprompter">
-          ${view?.renderRapidOutput(job, output) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
+          ${view?.renderRapidOutput(job, output, outreachExperts(job)) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
         </div>
         <div class="materials-reference-column">
           ${view?.renderBackground(job, {
@@ -2088,9 +2104,9 @@ async function copyJob(job) {
   }
 }
 
-async function copyOutreachScript(job, kind) {
+async function copyOutreachScript(job, kind, selection = "") {
   if (!["short", "long", "phone"].includes(kind)) return;
-  const text = outreachPresentation(job).scripts[kind];
+  const text = selectedOutreachPresentation(job, selection)?.scripts[kind];
   if (!text) return;
   try {
     await navigator.clipboard.writeText(text);
@@ -2573,7 +2589,11 @@ document.addEventListener("click", (event) => {
   }
   if (action === "copy-outreach-script") {
     const job = state.data.jobs.find((item) => item.id === id);
-    if (job) void copyOutreachScript(job, actionButton.dataset.script);
+    const stage = actionButton.closest("[data-outreach-job]");
+    if (job && stage?.dataset.outreachJob === id) {
+      const selection = stage.querySelector("[data-outreach-expert]")?.value || "";
+      void copyOutreachScript(job, actionButton.dataset.script, selection);
+    }
     return;
   }
   if (action === "export-word") {
@@ -2650,6 +2670,20 @@ document.addEventListener("input", (event) => {
 
 document.addEventListener("change", (event) => {
   if (!activeWorkspace?.ready) return;
+  if (event.target.matches?.("[data-outreach-expert]")) {
+    const select = event.target;
+    const stage = select.closest("[data-outreach-job]");
+    const job = stage && state.data.jobs.find((item) => item.id === stage.dataset.outreachJob);
+    if (!job) return;
+    const output = selectedOutreachPresentation(job, select.value);
+    if (!output) {
+      select.value = "";
+      globalThis.JobMaterialsDetailView?.updateScriptControls?.(stage, job, outreachPresentation(job));
+      return;
+    }
+    globalThis.JobMaterialsDetailView?.updateScriptControls?.(stage, job, output);
+    return;
+  }
   if (event.target.id === "city-filter") {
     state.cityFilter = event.target.value;
     renderJobs();

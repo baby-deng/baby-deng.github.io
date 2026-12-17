@@ -40,48 +40,61 @@
     return `同名岗 · ${jobs.some((peer) => peer.id !== job.id && String(peer.id).startsWith(prefix)) ? id : prefix}`;
   }
 
-  function renderRapidOutput(job, output) {
+  function renderScriptControls(job, output, activeScript = "short") {
     const id = escape(job.id);
+    const introduction = output.introduction || "";
+    return `<div role="tablist" class="outreach-tabs" aria-label="对外话术">
+      ${scriptTabs.map(({ key, title }) => `<button type="button" role="tab"
+        id="outreach-tab-${key}" aria-controls="outreach-panel-${key}" aria-selected="${key === activeScript}"
+        tabindex="${key === activeScript ? "0" : "-1"}" data-action="outreach-tab" data-script="${key}">${title}</button>`).join("")}
+    </div>
+    ${scriptTabs.map(({ key, title, copy }) => {
+      const content = output.scripts?.[key] || "";
+      return `<section id="outreach-panel-${key}" role="tabpanel" aria-labelledby="outreach-tab-${key}"
+          tabindex="0" ${key === activeScript ? "" : "hidden"} class="outreach-script-panel">
+        <div class="outreach-script-heading">
+          <div class="outreach-script-caption"><h3>${title}</h3>
+            ${key === "phone" && output.phoneGenerated && content ? '<span class="outreach-draft">自动合成 · 先预览</span>' : ""}
+            ${key === "short" && content ? `<span class="outreach-count">${[...content].length} / 150 字</span>` : ""}
+          </div>
+          <div class="outreach-script-actions" role="group" aria-label="对外输出">
+            <button class="primary-button compact-button" type="button" data-action="copy-outreach-script"
+              data-script="${key}" data-id="${id}" aria-label="一键复制话术（${copy}）" ${content ? "" : "disabled"}>一键复制话术</button>
+            <button class="secondary-button compact-button" type="button" data-action="export-word"
+              aria-label="导出纯净 Word（.docx）" data-id="${id}" ${introduction ? "" : "disabled"}>导出纯净 Word</button>
+          </div>
+        </div>
+        <p class="${content ? "outreach-script-text" : "outreach-empty"}">${content
+          ? escape(content) : "暂无可复制文字，核对后可在内部维护区补充。"}</p>
+      </section>`;
+    }).join("")}`;
+  }
+
+  function renderRapidOutput(job, output, experts = []) {
     const highlights = new Map((output.highlights || []).map(({ label, text }) => [label, text]));
     const introduction = output.introduction || "";
-    return `<section class="outreach-stage" id="section-outreach" aria-labelledby="outreach-title">
+    const id = escape(job.id);
+    return `<section class="outreach-stage" id="section-outreach" aria-labelledby="outreach-title" data-outreach-job="${id}">
       <div class="outreach-stage-heading">
         <div><p class="outreach-step">01 / 顾问提词器</p>
           <h2 id="outreach-title">顾问实战输出台</h2>
-          <p>话术按当前选项复制，Word 与完整介绍预览一致。</p></div>
+          <p>话术按当前预览复制；完整介绍与 Word 始终使用通用岗位资料。</p></div>
       </div>
+      ${experts.length ? `<div class="outreach-expert-picker">
+        <label for="outreach-expert-select">选择话术对象</label>
+        <select id="outreach-expert-select" data-outreach-expert>
+          <option value="">通用岗位话术</option>
+          ${experts.map(({ name, hospital }, index) => `<option value="${index}">${escape(name)}${hospital ? `｜${escape(hospital)}` : ""}</option>`).join("")}
+        </select>
+      </div>` : ""}
       <div class="outreach-overview" aria-label="顾问速览">
         ${overviewCards.map(([label, field]) => {
           const text = highlights.get(field);
           return `<div class="outreach-highlight"><span>${escape(label)}</span><p${text ? "" : ' class="outreach-empty"'}>${text ? escape(text) : "暂无对外口径"}</p></div>`;
         }).join("")}
       </div>
-      <div class="outreach-scripts">
-        <div role="tablist" class="outreach-tabs" aria-label="对外话术">
-          ${scriptTabs.map(({ key, title }, index) => `<button type="button" role="tab"
-            id="outreach-tab-${key}" aria-controls="outreach-panel-${key}" aria-selected="${index === 0}"
-            tabindex="${index === 0 ? "0" : "-1"}" data-action="outreach-tab" data-script="${key}">${title}</button>`).join("")}
-        </div>
-        ${scriptTabs.map(({ key, title, copy }, index) => {
-          const content = output.scripts?.[key] || "";
-          return `<section id="outreach-panel-${key}" role="tabpanel" aria-labelledby="outreach-tab-${key}"
-              tabindex="0" ${index === 0 ? "" : "hidden"} class="outreach-script-panel">
-            <div class="outreach-script-heading">
-              <div class="outreach-script-caption"><h3>${title}</h3>
-                ${key === "phone" && output.phoneGenerated && content ? '<span class="outreach-draft">自动合成 · 先预览</span>' : ""}
-                ${key === "short" && content ? `<span class="outreach-count">${[...content].length} / 150 字</span>` : ""}
-              </div>
-              <div class="outreach-script-actions" role="group" aria-label="对外输出">
-                <button class="primary-button compact-button" type="button" data-action="copy-outreach-script"
-                  data-script="${key}" data-id="${id}" aria-label="一键复制话术（${copy}）" ${content ? "" : "disabled"}>一键复制话术</button>
-                <button class="secondary-button compact-button" type="button" data-action="export-word"
-                  aria-label="导出纯净 Word（.docx）" data-id="${id}" ${introduction ? "" : "disabled"}>导出纯净 Word</button>
-              </div>
-            </div>
-            <p class="${content ? "outreach-script-text" : "outreach-empty"}">${content
-              ? escape(content) : "暂无可复制文字，核对后可在内部维护区补充。"}</p>
-          </section>`;
-        }).join("")}
+      <div class="outreach-scripts" data-outreach-script-controls>
+        ${renderScriptControls(job, output)}
       </div>
       <details class="outreach-document-preview">
         <summary>查看完整对外介绍预览</summary>
@@ -91,6 +104,13 @@
           data-id="${id}" ${introduction ? "" : "disabled"}>复制介绍</button>
       </details>
     </section>`;
+  }
+
+  function updateScriptControls(stage, job, output) {
+    const scope = stage?.querySelector("[data-outreach-script-controls]");
+    if (!scope) return;
+    const active = scope.querySelector('[role="tab"][aria-selected="true"]')?.dataset.script;
+    scope.innerHTML = renderScriptControls(job, output, scriptTabs.some(({ key }) => key === active) ? active : "short");
   }
 
   function selectScriptTab(tab, keyboardKey) {
@@ -165,7 +185,7 @@
   }
 
   const api = Object.freeze({
-    duplicateJobLabel, readinessBadge, renderRapidOutput, selectScriptTab,
+    duplicateJobLabel, readinessBadge, renderRapidOutput, selectScriptTab, updateScriptControls,
     renderBackground, renderQuarantine,
   });
   if (typeof module === "object" && module.exports) module.exports = api;

@@ -136,6 +136,25 @@
 .outreach-highlight span { color: var(--dxy-brand-fg); }
 .outreach-highlight p { font-variant-numeric: tabular-nums; }
 
+.outreach-expert-picker {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 12px;
+  color: var(--dxy-brand-fg);
+  font-size: 12px;
+}
+.outreach-expert-picker label { font-weight: 650; }
+.outreach-expert-picker select {
+  min-width: 0;
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid var(--dxy-chip-border);
+  border-radius: var(--dxy-control-radius);
+  background: var(--dxy-surface);
+  color: var(--dxy-ink);
+}
+.outreach-expert-picker select:focus-visible { outline: 2px solid var(--dxy-brand); outline-offset: 2px; }
+
 .materials-teleprompter .outreach-scripts {
   margin: var(--dxy-space) 0 12px;
   border: 0;
