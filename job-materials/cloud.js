@@ -62,21 +62,23 @@
     return `Bearer ${session.access_token}`;
   }
 
-  async function loadUnmaterializedJobs(materialJobs, authorization) {
+  async function loadOwnedJobDirectory(materialJobs, userId, authorization) {
     const [jobsResult, hospitalsResult, requirementsResult] = await Promise.all([
       requestWithNetworkRetry(() => client
         .from("jobs")
-        .select("id, hospital_id, department, role, status, raw_text, compensation_policy, updated_at")
-        .eq("status", "招聘中")
+        .select("id, hospital_id, department, role, status, requirement_version, raw_text, compensation_policy, updated_at")
+        .eq("created_by", userId)
         .order("updated_at", { ascending: false })
         .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
         .from("hospitals")
         .select("id, standard_name, city")
+        .eq("created_by", userId)
         .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
         .from("job_requirements")
         .select("job_id, kind, dimension, normalized_value, source_text")
+        .eq("created_by", userId)
         .eq("is_active", true)
         .setHeader("Authorization", authorization)),
     ]);
@@ -99,27 +101,35 @@
     });
 
     const sourceJobs = [];
+    const directoryJobs = [];
     const seenJobs = new Set();
     (jobsResult.data || []).forEach((job) => {
-      if (materialJobIds.has(job.id)) return;
       const hospital = hospitals.get(job.hospital_id) || {};
+      const directoryRow = {
+        id: job.id,
+        city: hospital.city || "",
+        organization: hospital.standard_name || "医院待补充",
+        hospital: hospital.standard_name || "医院待补充",
+        department: job.department || "",
+        role: job.role || "",
+        status: job.status || "",
+        requirementVersion: Number(job.requirement_version || 0),
+        updatedAt: String(job.updated_at || "").slice(0, 10),
+      };
+      directoryJobs.push(directoryRow);
+      if (job.status !== "招聘中" || materialJobIds.has(job.id)) return;
       const identity = [job.hospital_id, job.department, job.role].join("::");
       if (seenJobs.has(identity)) return;
       seenJobs.add(identity);
       sourceJobs.push({
-        id: job.id,
-        city: hospital.city || "",
-        organization: hospital.standard_name || "医院待补充",
-        department: job.department || "",
-        role: job.role || "",
+        ...directoryRow,
         operationsStatus: job.status || "",
-        updatedAt: String(job.updated_at || "").slice(0, 10),
         sourceBrief: job.raw_text || "",
         compensationPolicy: job.compensation_policy || "",
         requirements: requirementsByJob.get(job.id) || [],
       });
     });
-    return sourceJobs;
+    return { sourceJobs, directoryJobs };
   }
 
   window.materialsCloud = Object.freeze({
@@ -149,8 +159,9 @@
       const workspace = data && typeof data === "object" ? data : {};
       const jobs = Array.isArray(workspace.jobs) ? workspace.jobs : [];
       let sourceJobs = [];
+      let directoryJobs = [];
       try {
-        sourceJobs = await loadUnmaterializedJobs(jobs, authorization);
+        ({ sourceJobs, directoryJobs } = await loadOwnedJobDirectory(jobs, userId, authorization));
       } catch (sourceError) {
         console.warn("岗位运营数据暂时无法读取", sourceError);
       }
@@ -159,6 +170,7 @@
         data: {
           jobs,
           sourceJobs,
+          directoryJobs,
           settings: workspace.settings && typeof workspace.settings === "object" ? workspace.settings : {},
         },
         revision: Number(workspace.revision || 0),

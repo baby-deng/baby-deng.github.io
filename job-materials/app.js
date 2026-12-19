@@ -147,6 +147,12 @@ const CITY_PROVINCES = {
 const state = {
   data: normalizeWorkspace(null),
   sourceJobs: [],
+  directoryJobs: [],
+  directoryPreferences: { mode: "focus", hiddenJobIds: [], hiddenHospitals: [] },
+  directoryBuiltInProjects: [],
+  directoryFocusLoading: false,
+  directoryExpanded: new Map(),
+  directoryTrayOpen: false,
   workingJob: null,
   editorSection: "city",
   inlineEditorJobId: "",
@@ -175,6 +181,12 @@ function resetWorkspace() {
   activeWorkspace = null;
   state.data = normalizeWorkspace(null);
   state.sourceJobs = [];
+  state.directoryJobs = [];
+  state.directoryPreferences = { mode: "focus", hiddenJobIds: [], hiddenHospitals: [] };
+  state.directoryBuiltInProjects = [];
+  state.directoryFocusLoading = false;
+  state.directoryExpanded = new Map();
+  state.directoryTrayOpen = false;
   state.workingJob = null;
   state.editorSection = "city";
   state.inlineEditorJobId = "";
@@ -185,6 +197,11 @@ function resetWorkspace() {
   document.getElementById("header-consultant-name").textContent = DEFAULT_SETTINGS.consultantName;
   document.getElementById("app-main").textContent = "";
   document.getElementById("toast-region").textContent = "";
+  const directory = document.getElementById("materials-directory");
+  if (directory) {
+    directory.hidden = true;
+    directory.textContent = "";
+  }
 }
 
 function enrichCityData(jobs) {
@@ -330,9 +347,12 @@ async function bootstrapApp() {
     // browser data into it. Keep private workspace content in memory only.
     state.data = normalizeWorkspace(cloud.data);
     state.sourceJobs = Array.isArray(cloud.data?.sourceJobs) ? cloud.data.sourceJobs : [];
+    state.directoryJobs = Array.isArray(cloud.data?.directoryJobs) ? cloud.data.directoryJobs : [];
     workspace.revision = Number(cloud.revision || 0);
     workspace.ready = true;
     setCloudStatus("云端已同步");
+    readMaterialsDirectoryPreferences();
+    void initializeMaterialsDirectoryFocus(workspace);
     renderRoute();
   } catch (error) {
     if (generation !== workspaceGeneration) return;
@@ -762,9 +782,245 @@ function parseRoute() {
   return { name, id };
 }
 
+function materialsDirectoryHelper() {
+  return globalThis.DxyDirectoryFocus;
+}
+
+function readMaterialsDirectoryPreferences() {
+  const helper = materialsDirectoryHelper();
+  if (!helper || !activeWorkspace?.ready) return;
+  try {
+    state.directoryPreferences = helper.readPreferences(localStorage, activeWorkspace.userId);
+  } catch {
+    // The authenticated workspace is never read from or written to here.
+    // This only controls local visibility preferences.
+  }
+}
+
+async function initializeMaterialsDirectoryFocus(workspace) {
+  const helper = materialsDirectoryHelper();
+  if (!helper) return;
+  state.directoryFocusLoading = true;
+  let projects;
+  try {
+    projects = await helper.resolveBuiltInDailyFocus(state.directoryJobs);
+  } catch {
+    projects = null;
+  }
+  if (activeWorkspace !== workspace) return;
+  state.directoryBuiltInProjects = projects || [];
+  state.directoryFocusLoading = false;
+  refreshMaterialsDirectory();
+}
+
+function materialsDirectoryCatalog() {
+  const byId = new Map(state.directoryJobs.map((job) => [job.id, job]));
+  for (const job of state.sourceJobs) {
+    if (byId.has(job.id)) continue;
+    byId.set(job.id, { ...job, hospital: job.organization, status: job.operationsStatus || "" });
+  }
+  for (const job of state.data.jobs) {
+    const owned = byId.get(job.id);
+    byId.set(job.id, {
+      ...job, ...owned,
+      hospital: owned?.hospital || job.organization,
+      organization: owned?.organization || job.organization,
+      // An archived document is not a closed recruitment job. Scope both
+      // site directories by the current operations status when available.
+      status: owned?.status || (job.status === "archived" ? "关闭" : ""),
+    });
+  }
+  return sortJobsForLibrary([...byId.values()]);
+}
+
+function materialsVisibleDirectoryJobs(catalog = materialsDirectoryCatalog(), preferences = state.directoryPreferences) {
+  const helper = materialsDirectoryHelper();
+  if (!helper || !activeWorkspace?.ready) return catalog;
+  let manualJobIds = [];
+  try { manualJobIds = helper.readManualJobIds(localStorage, activeWorkspace.userId); } catch { /* localStorage unavailable */ }
+  const focusKeys = helper.focusHospitalKeys(catalog, state.directoryBuiltInProjects, manualJobIds);
+  return helper.selectVisibleJobs(catalog, preferences, focusKeys);
+}
+
+function materialsDirectoryTitle(job) {
+  return [job.department, job.role].filter(Boolean).join(" · ") || "待补岗位";
+}
+
+function materialsDirectoryActiveJobId(route = parseRoute()) {
+  return ["job", "edit", "source"].includes(route.name) && route.id !== "new" ? (route.id || "") : "";
+}
+
+function renderMaterialsDirectory(activeId = materialsDirectoryActiveJobId()) {
+  const helper = materialsDirectoryHelper();
+  const host = document.getElementById("materials-directory");
+  if (!helper || !host || !activeWorkspace?.ready) return;
+  const catalog = materialsDirectoryCatalog();
+  const visible = materialsVisibleDirectoryJobs(catalog);
+  const { mode, hiddenJobIds, hiddenHospitals } = state.directoryPreferences;
+  const grouped = new Map();
+  for (const job of visible) {
+    const key = helper.hospitalKey(job.hospital);
+    if (!key) continue;
+    if (!grouped.has(key)) grouped.set(key, { label: job.hospital, jobs: [] });
+    grouped.get(key).jobs.push(job);
+  }
+  const position = host.querySelector(".materials-directory-groups")?.scrollTop || 0;
+  const firstHospital = grouped.keys().next().value;
+  const hiddenCount = hiddenJobIds.length + hiddenHospitals.length;
+  const hiddenRows = state.directoryTrayOpen ? [
+    ...hiddenHospitals.map((hospital) => {
+      const label = catalog.find((job) => helper.hospitalKey(job.hospital) === hospital)?.hospital || hospital;
+      return `<li><span>${escapeHTML(label)} <small>整院</small></span><button type="button" data-action="directory-restore-hospital" data-id="${escapeHTML(hospital)}" aria-label="恢复显示 ${escapeHTML(label)}">恢复显示</button></li>`;
+    }),
+    ...hiddenJobIds.map((id) => {
+      const job = catalog.find((job) => job.id === id);
+      const label = job ? `${job.hospital} · ${materialsDirectoryTitle(job)}` : "未在当前目录的岗位";
+      return `<li><span>${escapeHTML(label)}</span><button type="button" data-action="directory-restore-job" data-id="${escapeHTML(id)}" aria-label="恢复显示 ${escapeHTML(label)}">恢复显示</button></li>`;
+    }),
+  ] : [];
+  host.hidden = false;
+  host.innerHTML = `
+    <nav class="materials-directory-nav" aria-label="医院和岗位目录">
+      <div class="materials-directory-mode" aria-label="岗位显示范围" role="group">
+        <button type="button" data-action="directory-mode" data-id="focus" aria-pressed="${mode === "focus"}">仅看主攻</button>
+        <button type="button" data-action="directory-mode" data-id="all" aria-pressed="${mode === "all"}">全部岗位</button>
+      </div>
+      <div class="materials-directory-groups">
+        ${[...grouped.entries()].map(([hospital, group], index) => {
+          const hasActive = group.jobs.some(({ id }) => id === activeId);
+          const expanded = state.directoryExpanded.get(hospital) ?? (hasActive || (!activeId && hospital === firstHospital));
+          const groupId = `materials-directory-group-${index}`;
+          return `<section>
+            <div class="materials-directory-row materials-directory-hospital">
+              <button type="button" data-action="directory-toggle-group" data-id="${escapeHTML(hospital)}" aria-expanded="${expanded}" aria-controls="${groupId}"><span aria-hidden="true">${expanded ? "▾" : "▸"}</span>${escapeHTML(group.label)}</button>
+              <button class="materials-directory-hide" type="button" data-action="directory-hide-hospital" data-id="${escapeHTML(hospital)}" aria-label="暂挂隐藏 ${escapeHTML(group.label)}" title="暂挂隐藏整家医院">暂挂隐藏</button>
+            </div>
+            <ul id="${groupId}" class="materials-directory-jobs"${expanded ? "" : " hidden"}>
+              ${group.jobs.map((job) => `<li class="materials-directory-row">
+                <button type="button" data-action="directory-open-job" data-id="${escapeHTML(job.id)}"${job.id === activeId ? ' aria-current="true"' : ""}>${escapeHTML(materialsDirectoryTitle(job))}</button>
+                <button class="materials-directory-hide" type="button" data-action="directory-hide-job" data-id="${escapeHTML(job.id)}" aria-label="暂挂隐藏 ${escapeHTML(materialsDirectoryTitle(job))}" title="暂挂隐藏此岗位">暂挂隐藏</button>
+              </li>`).join("")}
+            </ul>
+          </section>`;
+        }).join("")}
+        ${grouped.size ? "" : `<p class="materials-directory-empty">${state.directoryFocusLoading && mode === "focus" ? "正在核对主攻范围…" : mode === "focus" ? '暂无可显示的主攻岗位' : "暂无可显示岗位"}</p>`}
+      </div>
+      <div class="materials-directory-tray">
+        <button type="button" data-action="directory-toggle-tray" aria-expanded="${state.directoryTrayOpen}" aria-controls="materials-directory-hidden">已暂挂隐藏（${hiddenCount}）</button>
+        <div id="materials-directory-hidden"${state.directoryTrayOpen ? "" : " hidden"}>
+          ${hiddenCount ? '<button type="button" data-action="directory-restore-all">全部恢复</button>' : ""}
+          ${hiddenRows.length ? `<ul>${hiddenRows.join("")}</ul>` : "<p>暂无暂挂项</p>"}
+        </div>
+      </div>
+    </nav>`;
+  const scroller = host.querySelector(".materials-directory-groups");
+  if (scroller) scroller.scrollTop = position;
+}
+
+function focusMaterialsDirectoryControl(action, id = "") {
+  const host = document.getElementById("materials-directory");
+  const controls = host?.querySelectorAll?.("[data-action]") || [];
+  [...controls].find((control) => control.dataset.action === action && (control.dataset.id || "") === id)?.focus?.({ preventScroll: true });
+}
+
+function refreshMaterialsDirectory(action = "", id = "") {
+  renderMaterialsDirectory();
+  if (parseRoute().name === "jobs") renderJobs();
+  if (action) focusMaterialsDirectoryControl(action, id);
+}
+
+function canLeaveMaterialsDirectoryView() {
+  const { name, id } = parseRoute();
+  if (name === "new") {
+    const form = document.getElementById("new-job-form");
+    if (!form?.elements || ![...form.elements].some((field) => field.name && field.value && "defaultValue" in field && field.value !== field.defaultValue)) return true;
+  } else {
+    if (name !== "edit" && !(name === "job" && state.inlineEditorJobId === id)) return true;
+    if (!state.workingJob) return true;
+    const saved = state.data.jobs.find((job) => job.id === state.workingJob.id);
+    if (saved && JSON.stringify(saved) === JSON.stringify(state.workingJob)) return true;
+  }
+  return window.confirm("当前资料有尚未保存的内容，要离开此岗位吗？");
+}
+
+function openMaterialsDirectoryJob(id) {
+  const job = materialsDirectoryCatalog().find((row) => row.id === id);
+  if (!job) return;
+  const helper = materialsDirectoryHelper();
+  if (helper) state.directoryExpanded.set(helper.hospitalKey(job.hospital), true);
+  const path = state.data.jobs.some((row) => row.id === id) ? "job" : "source";
+  return navigate(`${path}/${encodeURIComponent(id)}`);
+}
+
+function handleMaterialsDirectoryAction(action, id, control) {
+  const helper = materialsDirectoryHelper();
+  if (!helper) return;
+  if (action === "directory-toggle-group") {
+    const knownOpen = control.getAttribute("aria-expanded") === "true";
+    state.directoryExpanded.set(id, !knownOpen);
+    renderMaterialsDirectory();
+    return focusMaterialsDirectoryControl(action, id);
+  }
+  if (action === "directory-toggle-tray") {
+    state.directoryTrayOpen = !state.directoryTrayOpen;
+    renderMaterialsDirectory();
+    return focusMaterialsDirectoryControl(action);
+  }
+  if (action === "directory-open-job") {
+    if (canLeaveMaterialsDirectoryView()) return openMaterialsDirectoryJob(id);
+    return;
+  }
+  const catalog = materialsDirectoryCatalog();
+  let preferences = state.directoryPreferences;
+  try { preferences = helper.readPreferences(localStorage, activeWorkspace.userId); } catch { /* keep current tab state */ }
+  const actions = {
+    "directory-mode": { type: "mode", mode: id },
+    "directory-hide-job": { type: "hide-job", jobId: id },
+    "directory-hide-hospital": { type: "hide-hospital", hospital: id },
+    "directory-restore-job": { type: "restore-job", jobId: id },
+    "directory-restore-hospital": { type: "restore-hospital", hospital: id },
+    "directory-restore-all": { type: "restore-all" },
+  };
+  if (!Object.hasOwn(actions, action)) return;
+  const next = helper.changePreferences(preferences, actions[action]);
+  const hiding = action === "directory-hide-job" || action === "directory-hide-hospital";
+  const activeId = materialsDirectoryActiveJobId();
+  const selected = hiding && activeId ? catalog.find((job) => job.id === activeId) : null;
+  const hidesSelected = selected && (action === "directory-hide-job" ? selected.id === id : helper.hospitalKey(selected.hospital) === id);
+  if (hidesSelected && !canLeaveMaterialsDirectoryView()) return;
+  try {
+    state.directoryPreferences = helper.savePreferences(localStorage, activeWorkspace.userId, next);
+  } catch {
+    state.directoryPreferences = next;
+    showToast("无法写入本机存储，本次暂挂仅在当前页面生效");
+  }
+  if (hidesSelected) {
+    const previousIds = materialsVisibleDirectoryJobs(catalog, preferences).map((job) => job.id);
+    const visibleIds = materialsVisibleDirectoryJobs(catalog, next).map((job) => job.id);
+    const successor = helper.chooseNextVisibleJob(previousIds, visibleIds, activeId);
+    if (successor) return openMaterialsDirectoryJob(successor);
+    return navigate("jobs");
+  }
+  refreshMaterialsDirectory(action === "directory-mode" ? action : "directory-toggle-tray", action === "directory-mode" ? id : "");
+}
+
+function renderMaterialsSourceDetail(id) {
+  const job = materialsDirectoryCatalog().find((row) => row.id === id);
+  if (!job) return navigate("jobs");
+  if (state.data.jobs.some((row) => row.id === id)) return navigate(`job/${encodeURIComponent(id)}`);
+  const source = state.sourceJobs.find((row) => row.id === id);
+  return page(`<div class="page-heading"><div><p class="eyebrow">岗位运营台资料</p>
+    <h1>${escapeHTML(job.hospital)}｜${escapeHTML(job.role || "岗位待补")}</h1>
+    <p>${escapeHTML([job.department, job.city, job.status].filter(Boolean).join(" · "))}</p>
+    </div></div>
+    ${source ? `<section class="surface source-job-list">${renderSourceJobRow(source)}</section>`
+      : '<section class="surface empty-state"><strong>本岗暂无已保存资料</strong><p>可以在左侧选择其他岗位。</p></section>'}`);
+}
+
 function setActiveNav(routeName) {
   const routeGroups = {
     job: "jobs",
+    source: "jobs",
     edit: "jobs",
     new: "jobs",
     city: "cities",
@@ -789,10 +1045,12 @@ function renderRoute() {
   document.getElementById("app-sidebar").classList.remove("open");
   document.getElementById("mobile-menu")?.setAttribute?.("aria-expanded", "false");
   document.getElementById("header-consultant-name").textContent = state.data.settings.consultantName;
+  renderMaterialsDirectory(materialsDirectoryActiveJobId({ name, id }));
 
   if (name === "new") return renderNewJob(id);
   if (name === "edit") return prepareEditor(id);
   if (name === "job") return renderJobDetail(id);
+  if (name === "source") return renderMaterialsSourceDetail(id);
   if (name === "cities") return renderCities();
   if (name === "city") return renderCityDetail(id);
   if (name === "organizations") return renderOrganizations();
@@ -812,9 +1070,11 @@ function renderJobs() {
   const cities = [...new Set([...state.data.jobs, ...state.sourceJobs].map((job) => canonicalCityLabel(job.city)).filter(Boolean))]
     .sort((left, right) => `${cityProvince(left)}${left}`.localeCompare(`${cityProvince(right)}${right}`, "zh-CN"));
   const query = state.search.trim().toLowerCase();
+  const directoryIds = materialsDirectoryHelper() ? new Set(materialsVisibleDirectoryJobs().map(({ id }) => id)) : null;
   const jobs = state.data.jobs.filter((job) => {
     const haystack = `${job.city} ${job.organization} ${job.department} ${job.role}`.toLowerCase();
     return (
+      (!directoryIds || directoryIds.has(job.id)) &&
       (!query || haystack.includes(query)) &&
       (!state.cityFilter || canonicalCityLabel(job.city) === canonicalCityLabel(state.cityFilter)) &&
       (state.statusFilter === "source" ? false : state.statusFilter ? job.status === state.statusFilter : job.status !== "archived")
@@ -823,6 +1083,7 @@ function renderJobs() {
   const sourceJobs = state.sourceJobs.filter((job) => {
     const haystack = `${job.city} ${job.organization} ${job.department} ${job.role}`.toLowerCase();
     return (
+      (!directoryIds || directoryIds.has(job.id)) &&
       (!query || haystack.includes(query)) &&
       (!state.cityFilter || canonicalCityLabel(job.city) === canonicalCityLabel(state.cityFilter)) &&
       (!state.statusFilter || state.statusFilter === "source")
@@ -2453,6 +2714,7 @@ document.addEventListener("click", (event) => {
   if (!actionButton) return;
   const { action, id, section } = actionButton.dataset;
 
+  if (action?.startsWith("directory-")) return handleMaterialsDirectoryAction(action, id, actionButton);
   if (action === "outreach-tab") return globalThis.JobMaterialsDetailView?.selectScriptTab(actionButton);
   if (action === "new-job") return navigate("new");
   if (action === "import-source-job") {
@@ -2723,6 +2985,15 @@ document.getElementById("mobile-menu").addEventListener("click", (event) => {
 });
 
 window.addEventListener("hashchange", renderRoute);
+window.addEventListener("storage", (event) => {
+  const helper = materialsDirectoryHelper();
+  if (!helper || !activeWorkspace?.ready) return;
+  const { userId } = activeWorkspace;
+  if (event.key === null || event.key === helper.preferencesStorageKey(userId)) readMaterialsDirectoryPreferences();
+  else if (event.key !== helper.focusScopeStorageKey(userId)) return;
+  // Match the other tab's visible directory without closing an active editor.
+  refreshMaterialsDirectory();
+});
 // Account changes in another tab and page restoration must not resurrect old drafts.
 window.materialsCloud?.watchAccount?.((userId) => {
   if (!activeWorkspace || activeWorkspace.userId === userId) return;
