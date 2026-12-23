@@ -31,6 +31,7 @@
     policy: ["text"],
   };
   const SHORT_LIMIT = 150;
+  const WECHAT_LIMIT = 200;
   const PHONE_LIMIT = 150;
   const LOTS_OF_TEXT = 130;
   const STRIP_FOR_SCAN = /[\s\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]/gu;
@@ -166,6 +167,7 @@
       "position.communicationWechatShort": "微信破冰",
       "position.communicationWechatLong": "微信详版",
       "position.communicationCall": "电话口播",
+      "position.communicationWechatAfterAdd": "加上微信后 · 首次沟通与征得推荐同意",
       "city.briefTalkTrack": "城市口播",
       "city.briefCommute": "城市通勤",
       "city.briefMedical": "城市医疗",
@@ -208,12 +210,24 @@
     if (employment) present.push({ label: "编制／身份", text: employment });
     if (compensation) present.push({ label: "薪酬与安家费", text: compensation });
 
-    function script(field, limit) {
+    const scriptIssues = {};
+    function script(field, limit, outputKey) {
       const fieldKey = "position." + field;
       const sentences = collect(fieldKey, position[field]);
       const text = sentences.join("\n");
+      if (outputKey) {
+        // A long stored draft remains available in the internal editor. Do not
+        // turn only its opening lines (or a length-reduced risk scan) into an
+        // apparently complete copyable message.
+        const length = Math.max(words(trimText(position[field])), words(text));
+        if (length > limit) {
+          scriptIssues[outputKey] = { reason: "over_limit", limit, length };
+          return "";
+        }
+        if (!text) scriptIssues[outputKey] = { reason: "missing", limit, length };
+        return text;
+      }
       if (limit && words(text) > limit) {
-        if (field !== "communicationCall") return "";
         let phone = "";
         for (const sentence of sentences) {
           const next = [phone, sentence].filter(Boolean).join("\n");
@@ -224,8 +238,9 @@
       }
       return text;
     }
-    const short = script("communicationWechatShort", SHORT_LIMIT);
-    const long = script("communicationWechatLong");
+    const short = script("communicationWechatShort", SHORT_LIMIT, "short");
+    const long = script("communicationWechatLong", WECHAT_LIMIT, "long");
+    const afterAdd = script("communicationWechatAfterAdd", WECHAT_LIMIT, "afterAdd");
     const authoredPhone = script("communicationCall", PHONE_LIMIT);
     let phone = authoredPhone;
     if (!phone) {
@@ -266,8 +281,8 @@
       && [city.summary, city.briefTalkTrack].some(nonblank)
       && [city.transport, city.briefCommute, city.cityPosition].some(nonblank);
     const status = highRisk ? { level: "red", label: "红灯 · 有待核句" }
-      : short && long && authoredPhone && hasBackground && job.status !== "archived"
-        ? { level: "green", label: "绿灯 · 三件套完备" }
+      : short && long && afterAdd && authoredPhone && hasBackground && job.status !== "archived"
+        ? { level: "green", label: "绿灯 · 四段话术完备" }
         : { level: "yellow", label: !authoredPhone ? "黄灯 · 含合成口播" : "黄灯 · 资料待补" };
 
     // This is exactly the first-screen outward introduction. Raw sections,
@@ -275,7 +290,7 @@
     const heading = [identity.organization, [...new Set([identity.department, identity.role].filter(Boolean))].join("｜")]
       .filter(Boolean).join("\n");
     const introduction = [heading, ...present.map(({ label, text }) => label + "：" + text)].filter(Boolean).join("\n\n");
-    return { identity, highlights: present, scripts: { short, long, phone }, phoneGenerated: !authoredPhone, quarantined, introduction, status };
+    return { identity, highlights: present, scripts: { short, long, phone, afterAdd }, scriptIssues, phoneGenerated: !authoredPhone, quarantined, introduction, status };
   }
 
   function escapeXml(value) {

@@ -5,6 +5,7 @@
   "use strict";
 
   const KINDS = Object.freeze(["short", "long", "phone"]);
+  const WECHAT_LIMITS = Object.freeze({ short: 45, long: 200 });
   const NAME = /^[\p{Script=Han}]{2,8}(?:[·・][\p{Script=Han}]{2,8})?$/u;
   const HOSPITAL = /^[\p{Script=Han}a-zA-Z0-9(). /-]{3,90}$/u;
   const HOSPITAL_TYPE = /医院|医疗中心|医学中心|卫生院|妇幼保健院|卫生服务中心|疗养院/u;
@@ -102,8 +103,18 @@
       if (candidate.invalid || candidate.fields.length !== KINDS.length) return;
       const scripts = Object.fromEntries(KINDS.map((kind, index) => [kind, checked(candidate.fields[index], outboundText)]));
       if (KINDS.some(kind => !scripts[kind]) || !checked(candidate.name, outboundText) || !checked(candidate.hospital, outboundText)) return;
+      const scriptIssues = {};
+      for (const [kind, limit] of Object.entries(WECHAT_LIMITS)) {
+        const length = Math.max([...candidate.fields[KINDS.indexOf(kind)].trim()].length, [...scripts[kind]].length);
+        if (length <= limit) continue;
+        // Keep the expert's other complete, safe drafts usable. Never expose
+        // only a clipped part of an overlong legacy friend request/message.
+        scripts[kind] = "";
+        scriptIssues[kind] = { reason: "over_limit", limit, length };
+      }
       const key = candidate.hospital + "\u0000" + candidate.name;
-      versions.set(key, { name: candidate.name, hospital: candidate.hospital, scripts });
+      versions.set(key, { name: candidate.name, hospital: candidate.hospital, scripts,
+        ...(Object.keys(scriptIssues).length ? { scriptIssues } : {}) });
     }
 
     for (const line of raw.replace(/\r\n?|[\u2028\u2029]/gu, "\n").split("\n")) {

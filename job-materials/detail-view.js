@@ -3,8 +3,9 @@
 
   const scriptTabs = Object.freeze([
     { key: "short", title: "微信破冰（短版）", copy: "复制微信短版" },
-    { key: "long", title: "微信详版（深入沟通）", copy: "复制微信详版" },
+    { key: "long", title: "微信详版（≤200字）", copy: "复制微信详版" },
     { key: "phone", title: "电话口播（30秒提纲）", copy: "复制电话口播" },
+    { key: "afterAdd", tab: "加微信后首次沟通", title: "加上微信后 · 首次沟通与征得推荐同意（≤200字）", copy: "复制加微信后首次沟通" },
   ]);
   const overviewCards = Object.freeze([
     ["编制／身份", "编制／身份"],
@@ -13,7 +14,7 @@
     ["核心要求", "核心门槛"],
   ]);
   const statusText = Object.freeze({
-    green: "绿灯 · 三件套齐备",
+    green: "绿灯 · 四段话术齐备",
     yellow: "黄灯 · 资料待补或有合成稿",
     red: "红灯 · 有内容转入待核",
   });
@@ -44,18 +45,25 @@
     const id = escape(job.id);
     const introduction = output.introduction || "";
     return `<div role="tablist" class="outreach-tabs" aria-label="对外话术">
-      ${scriptTabs.map(({ key, title }) => `<button type="button" role="tab"
+      ${scriptTabs.map(({ key, title, tab }) => `<button type="button" role="tab"
         id="outreach-tab-${key}" aria-controls="outreach-panel-${key}" aria-selected="${key === activeScript}"
-        tabindex="${key === activeScript ? "0" : "-1"}" data-action="outreach-tab" data-script="${key}">${title}</button>`).join("")}
+        tabindex="${key === activeScript ? "0" : "-1"}" data-action="outreach-tab" data-script="${key}">${tab || title}</button>`).join("")}
     </div>
     ${scriptTabs.map(({ key, title, copy }) => {
       const content = output.scripts?.[key] || "";
+      const issue = output.scriptIssues?.[key];
+      const limit = key === "short" ? (output.expertSelected ? 45 : 150) : key === "long" || key === "afterAdd" ? 200 : null;
+      const notice = issue?.reason === "over_limit"
+        ? `原稿 ${issue.length} 字，超过 ${issue.limit} 字。原文已保留，请到内部维护区精简后再复制。`
+        : key === "afterAdd" ? "尚未补充可直接复制的首次沟通与征得推荐同意稿。核对后可在内部维护区补充。"
+          : "暂无可复制文字，核对后可在内部维护区补充。";
       return `<section id="outreach-panel-${key}" role="tabpanel" aria-labelledby="outreach-tab-${key}"
           tabindex="0" ${key === activeScript ? "" : "hidden"} class="outreach-script-panel">
         <div class="outreach-script-heading">
           <div class="outreach-script-caption"><h3>${title}</h3>
             ${key === "phone" && output.phoneGenerated && content ? '<span class="outreach-draft">自动合成 · 先预览</span>' : ""}
-            ${key === "short" && content ? `<span class="outreach-count">${[...content].length} / 150 字</span>` : ""}
+            ${limit && content ? `<span class="outreach-count">${[...content].length} / ${limit} 字</span>` : ""}
+            ${key === "afterAdd" && output.expertSelected ? '<span class="outreach-draft">岗位通用 · 核对后复制</span>' : ""}
           </div>
           <div class="outreach-script-actions" role="group" aria-label="对外输出">
             <button class="primary-button compact-button" type="button" data-action="copy-outreach-script"
@@ -65,7 +73,7 @@
           </div>
         </div>
         <p class="${content ? "outreach-script-text" : "outreach-empty"}">${content
-          ? escape(content) : "暂无可复制文字，核对后可在内部维护区补充。"}</p>
+          ? escape(content) : escape(notice)}</p>
       </section>`;
     }).join("")}`;
   }

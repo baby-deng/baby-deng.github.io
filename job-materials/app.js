@@ -37,7 +37,8 @@ const BRIEF_REFERENCE_FIELDS = [
 ];
 const WECHAT_FIELDS = [
   { key: "communicationWechatShort", label: "微信破冰短版（150字内）", placeholder: "写可直接发给医生的纯文本。仅使用可对外沟通的已核实信息。" },
-  { key: "communicationWechatLong", label: "微信详版", placeholder: "重点说明平台、临床方向和可讨论的建科空间。" },
+  { key: "communicationWechatLong", label: "微信详版（200字内）", placeholder: "重点说明平台、临床方向和可讨论的建科空间。" },
+  { key: "communicationWechatAfterAdd", label: "加上微信后 · 首次沟通与征得推荐同意（≤200字）", placeholder: "自然开启交流：介绍已获准对外的岗位，了解对方情况及意向，明确征询是否同意推荐。不代替本人确认，不默认取得同意；未知信息留空。" },
 ];
 const CITY_PRESENTATION_FIELDS = [
   { key: "briefTalkTrack", label: "3句话极简口播版" },
@@ -485,7 +486,7 @@ function emptySections() {
       direction: "",
       recruitmentBackground: "",
       positionSummary: "",
-      ...Object.fromEntries(["communicationVersion", ...COMMUNICATION_FIELDS.map(({ key }) => key)].map((key) => [key, ""])),
+      ...Object.fromEntries(COMMUNICATION_KEYS.map((key) => [key, ""])),
     },
     requirements: {
       direction: "",
@@ -1517,7 +1518,7 @@ function editorField(job, path, label, placeholder = "", options = {}) {
 
 function renderEditorSection(job, section) {
   if (section === "communication") {
-    return `<div class="editor-intro"><h2>沟通话术</h2><p>短版、详版和口播的对外预览会隔离待核句。旧情景模板、核实清单及已发送示例仅供内部回看。</p></div><div class="editor-fields">
+    return `<div class="editor-intro"><h2>沟通话术</h2><p>短版、详版、口播和加微信后首次沟通的对外预览会隔离待核句。旧情景模板、核实清单及已发送示例仅供内部回看；超长微信稿原文保留，精简后才能复制。</p></div><div class="editor-fields">
       ${WECHAT_FIELDS.map((field) => editorField(job, `sections.position.${field.key}`, field.label, field.placeholder, { textarea: true, span: true })).join("")}
       <h3 class="editor-group-title span-2">原有沟通话术</h3>
       ${editorField(job, "sections.position.communicationVersion", "更新时间 / 版本", "例如：2026-11-27 v1", { span: true })}
@@ -1655,14 +1656,21 @@ function saveWorkingJob() {
     showToast("城市资料已更新");
     return navigate(returnRoute);
   }
-  if ([...String(job.sections?.position?.communicationWechatShort || "").trim()].length > AI_WECHAT_SHORT_LIMIT) {
-    state.editorSection = "communication";
-    renderEditor();
-    document.getElementById("field-sections-position-communicationWechatShort")?.focus();
-    showToast(`微信破冰短版请精简至${AI_WECHAT_SHORT_LIMIT}字以内`);
-    return;
-  }
   const previousJob = state.data.jobs.find((item) => item.id === job.id) || null;
+  for (const [field, limit] of Object.entries(WECHAT_FIELD_LIMITS)) {
+    const next = String(job.sections?.position?.[field] || "").trim();
+    const previous = String(previousJob?.sections?.position?.[field] || "").trim();
+    // Old overlong drafts remain editable and do not prevent saving an
+    // unrelated field. Changed/new drafts must fit the current length limit.
+    if ([...next].length > limit && next !== previous) {
+      state.editorSection = "communication";
+      renderEditor();
+      document.getElementById(`field-sections-position-${field}`)?.focus();
+      const label = WECHAT_FIELDS.find((item) => item.key === field)?.label || "微信话术";
+      showToast(`${label}请精简至${limit}字以内`);
+      return;
+    }
+  }
   synchronizeDepartmentName(job);
   job.city = canonicalCityName(job.city);
   job.updatedAt = today();
@@ -1727,7 +1735,10 @@ function selectedOutreachPresentation(job, selection = "") {
   if (selection === "") return generic;
   if (!/^(?:0|[1-9]\d*)$/.test(selection)) return null;
   const expert = outreachExperts(job)[Number(selection)];
-  return expert ? { ...generic, scripts: expert.scripts, phoneGenerated: false } : null;
+  if (!expert) return null;
+  const scriptIssues = { ...expert.scriptIssues };
+  if (generic.scriptIssues?.afterAdd) scriptIssues.afterAdd = generic.scriptIssues.afterAdd;
+  return { ...generic, scripts: { ...expert.scripts, afterAdd: generic.scripts?.afterAdd || "" }, scriptIssues, expertSelected: true, phoneGenerated: false };
 }
 
 function renderJobDetail(id, preserveEditorFocus = false) {
@@ -2366,9 +2377,10 @@ async function copyJob(job) {
 }
 
 async function copyOutreachScript(job, kind, selection = "") {
-  if (!["short", "long", "phone"].includes(kind)) return;
+  if (!["short", "long", "phone", "afterAdd"].includes(kind)) return;
   const text = selectedOutreachPresentation(job, selection)?.scripts[kind];
-  if (!text) return;
+  const limit = kind === "short" ? (selection === "" ? 150 : 45) : kind === "long" || kind === "afterAdd" ? 200 : null;
+  if (!text || (limit && [...text].length > limit)) return;
   try {
     await navigator.clipboard.writeText(text);
     showToast("已复制当前预览话术");
@@ -2516,6 +2528,12 @@ function mergeMissing(target, source) {
 }
 
 const AI_WECHAT_SHORT_LIMIT = 150;
+const AI_WECHAT_LIMIT = 200;
+const WECHAT_FIELD_LIMITS = Object.freeze({
+  communicationWechatShort: AI_WECHAT_SHORT_LIMIT,
+  communicationWechatLong: AI_WECHAT_LIMIT,
+  communicationWechatAfterAdd: AI_WECHAT_LIMIT,
+});
 const AI_CITY_FIELDS = Object.freeze({
   briefTalkTrack: "3句话极简口播版：恰好三行，每行一句自然短句。依次讲区位通勤、生活氛围、回到具体医院科室与家庭落地；不用链接、数字或统计",
   briefCommute: "区位与通勤：只留已核实的跨城联系、交通方式或市内通勤要点；具体时长写明已核实的起终点及口径",
@@ -2534,7 +2552,8 @@ const AI_UPDATE_FIELDS = Object.freeze({
     briefTerms: "岗位精简档案：实际角色、岗位工作和已确认的协商空间，不替代原需求",
     briefSources: "核验与溯源：仅列输入中有依据的来源、日期及未核实事项",
     communicationWechatShort: "微信破冰短版：不超过150字，一段纯文本，可供顾问核对后发送",
-    communicationWechatLong: "微信详版：一段纯文本，侧重已核实的平台背景和建科空间",
+    communicationWechatLong: "微信详版：不超过200字，一段纯文本，侧重已核实的平台背景和建科空间",
+    communicationWechatAfterAdd: "加上微信后 · 首次沟通与征得推荐同意：不超过200字。介绍已获准对外的岗位，了解当前专业与意向，明确询问是否同意推荐；不预设已取得同意，不虚构资历或承诺，不附私密联系方式",
   }),
   city: AI_CITY_FIELDS,
 });
@@ -2559,7 +2578,7 @@ ${JSON.stringify({ city: AI_CITY_FIELDS }, null, 2)}
   return `你是一位经验丰富的中国医疗健康猎头顾问，熟悉公立医院高层次人才引进及医生沟通。请只根据我随后粘贴的本岗位已授权资料，为顾问生成一份实战简报。
 
 1. 表达短、专业、有交流感，像岗前对齐。简报用四个短要点写清招什么人、卖点与机会、建议找谁、沟通排雷；择要提炼医院与科室档案（床位口径、院区、特色、医联体）和岗位协商空间。不要堆公报或年鉴数字，原始资料由平台原样保留。
-2. 微信短版不超过${AI_WECHAT_SHORT_LIMIT}字，详版侧重平台背景和建科机会。两版各写一段能直接复制的纯文本，结合已确认的方向、弹性和区位价值，以自然的邀约收尾。只写已核实并获准对外的信息；勿写内部评价、隐私或保密客户院名等限制披露内容。无法确定信息是否允许外发就省略；无足够信息则留空。
+2. 微信短版不超过${AI_WECHAT_SHORT_LIMIT}字，详版和加上微信后首次沟通均不超过${AI_WECHAT_LIMIT}字。三版各写一段能直接复制的纯文本；详版侧重已核实的平台背景和建科空间。加上微信后首次沟通须自然介绍岗位、了解候选人意向并明确征询推荐同意，不把微信通过、收悉或沉默视为同意。只写已核实并获准对外的信息；勿写内部评价、隐私、保密客户院名等限制披露内容。不作未经确认的待遇、职务或资源承诺。无法确定信息是否允许外发就省略；无足够信息则留空。
 3. 城市资料可能在同城共享。${AI_CITY_BRIEF_RULES}
 4. 以最新明确需求为准，区分硬条件、优先项、参考项和待核实项。写明「可协商」但不保证放宽，不把推荐画像或历史口径变成门槛。未证实的院区、术语、资质、待遇、聘用、编制和资源只归入内部待核项或溯源。严禁编造金额、时长、政策、网址和承诺。
 5. 只返回下面格式的 JSON 对象，不加 Markdown 或说明；每个值是字符串，没有依据用空字符串，勿新增字段。下列字段值是说明，不是可复制答案。
@@ -2598,8 +2617,10 @@ function parseAiUpdateDraft(rawText, mode) {
       if (typeof value !== "string") throw new Error("每个草稿字段须为文字；没有资料时请用空字符串。");
       const clean = value.trim();
       if (!clean) continue;
-      if (field === "communicationWechatShort" && Array.from(clean).length > AI_WECHAT_SHORT_LIMIT) {
-        throw new Error(`微信短版超过 ${AI_WECHAT_SHORT_LIMIT} 字，请缩短后再导入。`);
+      const limit = WECHAT_FIELD_LIMITS[field];
+      if (limit && Array.from(clean).length > limit) {
+        const label = WECHAT_FIELDS.find((item) => item.key === field)?.label || "微信话术";
+        throw new Error(`${label}超过 ${limit} 字，请缩短后再导入。`);
       }
       if (field === "briefTalkTrack" && !globalThis.JobMaterialsCityBrief.validateCityTalkTrack(clean)) {
         throw new Error("城市口播请填写三行，每行一句，去掉数字、统计和网址。");
