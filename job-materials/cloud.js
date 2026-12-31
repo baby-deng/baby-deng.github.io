@@ -63,7 +63,7 @@
   }
 
   async function loadOwnedJobDirectory(materialJobs, userId, authorization) {
-    const [jobsResult, hospitalsResult, requirementsResult] = await Promise.all([
+    const [jobsResult, hospitalsResult, requirementsResult, cityResult] = await Promise.all([
       requestWithNetworkRetry(() => client
         .from("jobs")
         .select("id, hospital_id, department, role, status, requirement_version, raw_text, compensation_policy, updated_at")
@@ -72,7 +72,7 @@
         .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
         .from("hospitals")
-        .select("id, standard_name, city")
+        .select("id, standard_name, city, hospital_profiles(facts:content->encyclopedia)")
         .eq("created_by", userId)
         .setHeader("Authorization", authorization)),
       requestWithNetworkRetry(() => client
@@ -80,6 +80,11 @@
         .select("job_id, kind, dimension, normalized_value, source_text")
         .eq("created_by", userId)
         .eq("is_active", true)
+        .setHeader("Authorization", authorization)),
+      requestWithNetworkRetry(() => client
+        .from("city_profiles")
+        .select("name, facts:content->encyclopedia")
+        .eq("created_by", userId)
         .setHeader("Authorization", authorization)),
     ]);
 
@@ -129,7 +134,14 @@
         requirements: requirementsByJob.get(job.id) || [],
       });
     });
-    return { sourceJobs, directoryJobs };
+    const atlas = cityResult.error ? null : {
+      cities: (cityResult.data || []).filter(row => Array.isArray(row.facts?.rows)),
+      hospitals: [...hospitals.values()].flatMap(row => {
+        const entry = Array.isArray(row.hospital_profiles) ? row.hospital_profiles[0] : row.hospital_profiles;
+        return Array.isArray(entry?.facts?.rows) ? [{ name: row.standard_name, city: row.city, facts: entry.facts }] : [];
+      }),
+    };
+    return { sourceJobs, directoryJobs, atlas };
   }
 
   window.materialsCloud = Object.freeze({
@@ -160,8 +172,9 @@
       const jobs = Array.isArray(workspace.jobs) ? workspace.jobs : [];
       let sourceJobs = [];
       let directoryJobs = [];
+      let atlas = null;
       try {
-        ({ sourceJobs, directoryJobs } = await loadOwnedJobDirectory(jobs, userId, authorization));
+        ({ sourceJobs, directoryJobs, atlas } = await loadOwnedJobDirectory(jobs, userId, authorization));
       } catch (sourceError) {
         console.warn("岗位运营数据暂时无法读取", sourceError);
       }
@@ -171,6 +184,7 @@
           jobs,
           sourceJobs,
           directoryJobs,
+          atlas,
           settings: workspace.settings && typeof workspace.settings === "object" ? workspace.settings : {},
         },
         revision: Number(workspace.revision || 0),

@@ -344,11 +344,126 @@
     return output;
   }
 
+  // Shared profiles and job-specific fields are deliberately separate. Free-form
+  // notes, pitches, sources and contact fields never enter the exported document.
+  const hospitalTopics = {
+    access: "院区地址与交通", scale: "建院与规模", platform: "学科与教学平台",
+    equipment: "医疗设备与技术", department: "科室与团队", requirements: "岗位硬门槛", benefits: "待遇与安置",
+  };
+  const cityTopics = {
+    overview: "行政区划、人口与经济", housing: "分区房价", education: "教育与随迁入学",
+    policy: "人才与税收政策", transport: "交通枢纽", climate: "气候与生活环境",
+  };
+  const internalOnly = /待核|待定|待查|待沟通|保密|仅限|勿外传|不对外|原话|线索|访谈|未核|未确认|未证实|尚未|待补|客户原话|仅供|顾问|请核对|建议|商议|可谈|暂缺|待院|跟进|推荐费|佣金|联系方式|微信|邮箱|手机号|出生日期|出生年月|出生于|(?:19|20)\d\d[年./-]\d{1,2}月?(?:[./-]\d{1,2}日?)?(?:出生|生)|\bP\d{6}\b|(?:[a-z0-9-]+\.)+(?:com|cn|org|net|edu)\b|[＠@]/iu;
+  function cleanFact(value) {
+    const text = trimText(value);
+    if (!text || internalOnly.test(key(text)) || scan(text).held.length || !outboundText(text)) return "";
+    return text.replace(/\s+/gu, " ");
+  }
+
+  function factSources(list) {
+    if (!Array.isArray(list)) return [];
+    return list.flatMap(pair => {
+      if (!Array.isArray(pair) || pair.length !== 2) return [];
+      const [label, url] = pair;
+      if (!cleanFact(label) || typeof url !== "string" || !/^https?:\/\/[a-z0-9.-]+(?:\/[^\s<>"'@]*)?$/i.test(url)
+        || /[?&](?:token|key|email|phone|auth|signature)=/i.test(url)) return [];
+      return [[cleanFact(label), url]];
+    });
+  }
+
+  function factGroups(topics, profile, defaults) {
+    const rows = Array.isArray(profile?.rows) ? profile.rows : [];
+    return Object.entries(topics).map(([topic, title]) => {
+      const records = rows.filter(row => row?.key === topic).flatMap(row => {
+        const label = trimText(row.label);
+        const text = trimText(row.text);
+        if (!label || !text || PRIVATE_CONTACT.test(key(label + text)) || /微信号|邮箱|出生年月|手机号|[＠@]/u.test(key(label + text))) return [];
+        const sources = factSources(row.sources);
+        const share = row.share === true && !!cleanFact(text) && !!cleanFact(label) && sources.length > 0
+          && (topic !== "benefits" || (/招聘公告|招聘启事|招聘简章/.test(text) && !NONFINAL_TERMS.test(text)));
+        return [{ label, text, sources, share }];
+      });
+      if (!records.length) {
+        for (const [label, value, internal] of defaults[topic] || []) {
+          const text = cleanFact(value);
+          if (!text || /诚邀|热忱|首屈一指|优厚|欢迎|诚聘|性价比|顶尖|优势明显|吸引力|值得|适合|可以重点|核心卖点|有意向/u.test(text)) continue;
+          const share = !internal && (topic === "benefits"
+            ? TERM_APPROVAL.test(text) && !NONFINAL_TERMS.test(text)
+            : !ASSURANCE.test(text.replace(/编制床位/gu, "")));
+          if (!records.some(existing => existing.text === text)) records.push({ label, text, sources: [], share });
+        }
+      }
+      return { topic, title, records };
+    });
+  }
+
+  function buildEncyclopedia(job = {}) {
+    const { platform: p = {}, city: c = {}, requirements: r = {}, compensation: b = {} } = job.sections || {};
+    const city = cleanFact(job.city);
+    const organization = cleanFact(job.organization);
+    const title = [organization || city, cleanFact(job.department), cleanFact(job.role)].filter(Boolean)
+      .filter((value, index, all) => all.indexOf(value) === index).join(" · ") || "客观资料";
+    const modules = [];
+    if (organization) modules.push({ id: "quick-platform", title: "医院与科室客观基本盘",
+      groups: factGroups(hospitalTopics, p.encyclopedia, {
+        access: [["院区", p.campuses], ["地址", p.address], ["枢纽距离", p.campusAccess], ["交通", p.transit || p.publicTransit]],
+        scale: [["等级", p.grade], ["性质", p.hospitalNature], ["建院沿革", p.history], ["医院床位", p.beds],
+          ["职工人数", p.staff], ["诊疗量", p.visits]],
+        platform: [["高校隶属", p.affiliation], ["重点专科", p.discipline], ["教学", p.teaching], ["科研平台", p.research]],
+        equipment: [["主要设备", p.equipment], ["技术", p.technology]],
+        department: [["位置", p.departmentLocation], ["床位", p.departmentBeds], ["业务量", p.departmentVolume],
+          ["团队", p.team], ["职称结构", p.titleStructure], ["亚专科", p.specialties]],
+        requirements: [["学历", r.education], ["学位", r.degree], ["职称", r.title], ["年龄", r.age],
+          ["执业条件", r.qualifications], ["方向", r.direction], ["临床经验", r.clinicalExperience],
+          ["管理经验", r.managementExperience], ["学科建设", r.disciplineExperience], ["手术与技术", r.clinicalSkills],
+          ["科研", r.research], ["教学", r.teaching]],
+        benefits: [["薪酬与编制", b.salaryEmployment], ["发展支持", b.developmentSupport],
+          ...scan(job.sections?.position?.briefTerms, { approvedTerms: true }).safe.map(text => ["院方条款", text])],
+      }) });
+    if (city) modules.push({ id: "quick-city", title: city + " · 城市客观百科档案",
+      groups: factGroups(cityTopics, c.encyclopedia, {
+        overview: [["常住人口", c.population], ["地区生产总值", c.gdp], ["可支配收入", c.disposableIncome]],
+        housing: [["区域参考", c.housingPrice, true]], education: [["教育资源", c.education, true]],
+        transport: [["交通", c.transport, true]],
+      }) });
+    const lines = [];
+    for (const module of modules) {
+      const groups = [];
+      for (const group of module.groups) {
+        const facts = group.records.filter(row => row.share);
+        if (facts.length) groups.push([2, group.title], ...facts.map(row => [3, row.label + "　" + row.text]));
+      }
+      if (groups.length) lines.push([1, module.title], ...groups);
+    }
+    if (lines.length) lines.unshift([0, title]);
+    const text = lines.map(([level, line]) => (level < 3 ? "\n" : "") + line).join("\n").trim();
+    const markdown = lines.map(([level, line]) => (level < 3 ? "\n" + "#".repeat(level + 1) + " " : "- ")
+      + line.replace(/[\\`*_\[\]<>~|]/gu, "\\$&")).join("\n").trim();
+    return { title, modules, lines, text, markdown };
+  }
+
+  function createEncyclopediaDocx(job) {
+    const body = buildEncyclopedia(job).lines.map(([level, text]) => {
+      const [size, color, before] = [[34, "332F48", 0], [28, "58468C", 280], [23, "50466D", 150], [21, "282634", 20]][level];
+      return '<w:p><w:pPr>' + (level < 3 ? '<w:keepNext/>' : '') + '<w:spacing w:before="' + before
+        + '" w:after="70" w:line="340" w:lineRule="auto"/></w:pPr><w:r><w:rPr>'
+        + '<w:rFonts w:ascii="Calibri" w:eastAsia="微软雅黑"/>' + (level < 3 ? '<w:b/>' : '')
+        + '<w:color w:val="' + color + '"/><w:sz w:val="' + size + '"/></w:rPr><w:t xml:space="preserve">'
+        + escapeXml(text) + '</w:t></w:r></w:p>';
+    }).join("");
+    return wordPackage(body);
+  }
+
   function createDocx(job) {
-    const header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
     const text = buildOutreach(job).introduction;
     const body = text.split("\n").map(line =>
       '<w:p><w:r><w:t xml:space="preserve">' + escapeXml(line) + "</w:t></w:r></w:p>").join("");
+    return wordPackage(body);
+  }
+
+  function wordPackage(body) {
+    const header = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
     return makeZip([
       ["[Content_Types].xml", header + '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">'
         + '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
@@ -361,5 +476,5 @@
     ]);
   }
 
-  return Object.freeze({ buildOutreach, createDocx, outboundText, DOCX_MIME });
+  return Object.freeze({ buildOutreach, buildEncyclopedia, createEncyclopediaDocx, createDocx, outboundText, DOCX_MIME });
 });

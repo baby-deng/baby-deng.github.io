@@ -2,10 +2,10 @@
   "use strict";
 
   const scriptTabs = Object.freeze([
-    { key: "short", title: "微信破冰（短版）", copy: "复制微信短版" },
-    { key: "long", title: "微信详版（≤200字）", copy: "复制微信详版" },
-    { key: "phone", title: "电话口播（30秒提纲）", copy: "复制电话口播" },
-    { key: "afterAdd", tab: "加微信后首次沟通", title: "加上微信后 · 首次沟通与征得推荐同意（≤200字）", copy: "复制加微信后首次沟通" },
+    { key: "short", tab: "微信短版", title: "微信破冰（短版）", copy: "复制微信短版" },
+    { key: "long", tab: "微信详版", title: "微信详版（≤200字）", copy: "复制微信详版" },
+    { key: "phone", tab: "电话口播", title: "电话口播（30秒提纲）", copy: "复制电话口播" },
+    { key: "afterAdd", tab: "加微信后", title: "加上微信后 · 首次沟通与征得推荐同意（≤200字）", copy: "复制加微信后首次沟通" },
   ]);
   const overviewCards = Object.freeze([
     ["编制／身份", "编制／身份"],
@@ -41,9 +41,8 @@
     return `同名岗 · ${jobs.some((peer) => peer.id !== job.id && String(peer.id).startsWith(prefix)) ? id : prefix}`;
   }
 
-  function renderScriptControls(job, output, activeScript = "short") {
+  function renderScriptControls(job, output, activeScript = "phone") {
     const id = escape(job.id);
-    const introduction = output.introduction || "";
     return `<div role="tablist" class="outreach-tabs" aria-label="对外话术">
       ${scriptTabs.map(({ key, title, tab }) => `<button type="button" role="tab"
         id="outreach-tab-${key}" aria-controls="outreach-panel-${key}" aria-selected="${key === activeScript}"
@@ -68,8 +67,6 @@
           <div class="outreach-script-actions" role="group" aria-label="对外输出">
             <button class="primary-button compact-button" type="button" data-action="copy-outreach-script"
               data-script="${key}" data-id="${id}" aria-label="一键复制话术（${copy}）" ${content ? "" : "disabled"}>一键复制话术</button>
-            <button class="secondary-button compact-button" type="button" data-action="export-word"
-              aria-label="导出纯净 Word（.docx）" data-id="${id}" ${introduction ? "" : "disabled"}>导出纯净 Word</button>
           </div>
         </div>
         <p class="${content ? "outreach-script-text" : "outreach-empty"}">${content
@@ -84,9 +81,9 @@
     const id = escape(job.id);
     return `<section class="outreach-stage" id="section-outreach" aria-labelledby="outreach-title" data-outreach-job="${id}">
       <div class="outreach-stage-heading">
-        <div><p class="outreach-step">01 / 顾问提词器</p>
-          <h2 id="outreach-title">顾问实战输出台</h2>
-          <p>话术按当前预览复制；完整介绍与 Word 始终使用通用岗位资料。</p></div>
+        <div>
+          <h2 id="outreach-title">电话要点与沟通提纲</h2>
+          </div>
       </div>
       ${experts.length ? `<div class="outreach-expert-picker">
         <label for="outreach-expert-select">选择话术对象</label>
@@ -95,21 +92,26 @@
           ${experts.map(({ name, hospital }, index) => `<option value="${index}">${escape(name)}${hospital ? `｜${escape(hospital)}` : ""}</option>`).join("")}
         </select>
       </div>` : ""}
+      <div class="outreach-scripts" data-outreach-script-controls>
+        ${renderScriptControls(job, output)}
+      </div>
+      <details class="outreach-document-preview"><summary>岗位要点速览</summary>
       <div class="outreach-overview" aria-label="顾问速览">
         ${overviewCards.map(([label, field]) => {
           const text = highlights.get(field);
           return `<div class="outreach-highlight"><span>${escape(label)}</span><p${text ? "" : ' class="outreach-empty"'}>${text ? escape(text) : "暂无对外口径"}</p></div>`;
         }).join("")}
       </div>
-      <div class="outreach-scripts" data-outreach-script-controls>
-        ${renderScriptControls(job, output)}
-      </div>
+      </details>
       <details class="outreach-document-preview">
         <summary>查看完整对外介绍预览</summary>
         <p class="${introduction ? "outreach-script-text" : "outreach-empty"}">${introduction
           ? escape(introduction) : "暂无可导出的内容。"}</p>
         <button class="secondary-button compact-button outreach-copy-introduction" type="button" data-action="copy-job"
           data-id="${id}" ${introduction ? "" : "disabled"}>复制介绍</button>
+            <button class="secondary-button compact-button" type="button" data-action="export-word"
+              aria-label="导出纯净 Word（.docx）" data-id="${id}" ${introduction ? "" : "disabled"}>导出纯净 Word</button>
+
       </details>
     </section>`;
   }
@@ -118,7 +120,7 @@
     const scope = stage?.querySelector("[data-outreach-script-controls]");
     if (!scope) return;
     const active = scope.querySelector('[role="tab"][aria-selected="true"]')?.dataset.script;
-    scope.innerHTML = renderScriptControls(job, output, scriptTabs.some(({ key }) => key === active) ? active : "short");
+    scope.innerHTML = renderScriptControls(job, output, scriptTabs.some(({ key }) => key === active) ? active : "phone");
   }
 
   function selectScriptTab(tab, keyboardKey) {
@@ -140,46 +142,40 @@
     tabs[next].focus();
   }
 
-  function renderBackground(job, { safeText, cityBrief, province, highlights = [] }) {
-    const platform = job.sections?.platform || {};
-    const city = job.sections?.city || {};
-    const facts = [
-      ["平台等级", platform.grade], ["重点专科", platform.discipline],
-      ["医院床位", platform.beds], ["科室床位", platform.departmentBeds],
-      ["年手术／门诊量（医院）", platform.visits], ["年手术／门诊量（科室）", platform.departmentVolume],
-      ["设备与技术", platform.equipment || platform.technology],
-      ["人员梯队", [platform.team, platform.titleStructure].filter(Boolean).join("\n")],
-      ["主要亚专科", platform.specialties],
-    ].map(([label, value]) => [label, safeText(value)]).filter(([, value]) => value);
-    // Quarantine the raw city sentences before city-brief derives display lines.
-    const cityFields = ["cityPosition", "transport", "summary", "medical", "medicalCompetition", "education",
-      "attractiveness", "economy", "housingPrice", "housingComparison",
-      "briefCommute", "briefMedical", "briefFamily", "briefCost", "briefSettlement", "briefTalkTrack"];
-    const cleanCity = Object.fromEntries(cityFields.map((key) => [key, safeText(city[key])]));
-    const groups = cityBrief?.getCityBriefGroups(cleanCity, {}, { city: safeText(job.city), province }) || [];
-    const cityMarkup = groups.map(({ title, lines }) => {
-      const display = lines.map(safeText).filter(Boolean);
-      return `<div class="outreach-background-item"><h3>${escape(title)}</h3>
-        ${display.length ? display.map((line) => `<p>${escape(line)}</p>`).join("")
-          : '<p class="outreach-empty">暂无可用资料</p>'}</div>`;
+  function renderBackground(archive, kind, ref, withPhone = false) {
+    const target = 'data-section="' + escape(kind) + '" data-id="' + escape(ref) + '"';
+    const button = (action, label, primary = false) => `<button class="${primary ? "primary" : "secondary"}-button compact-button"
+      type="button" data-action="${action}" ${target} ${archive.text ? "" : "disabled"}>${label}</button>`;
+    const modules = archive.modules.map(({ id, title, groups }, number) => {
+      const missing = groups.filter(({ records }) => !records.length).map(group => group.title);
+      return `<details class="facts-module" id="${id}" open>
+        <summary><span>0${number + 1}</span>${escape(title)}</summary>
+        ${groups.filter(group => group.records.length).map(({ title: heading, records }) => {
+          const sources = new Map(records.flatMap(row => row.sources).map(([label, url]) => [url, label]));
+          return `<section class="facts-section"><h3>${escape(heading)}</h3>
+            <dl>${records.map(({ label, text, share }) => `<div class="facts-row"><dt>${escape(label)}</dt>
+              <dd>${escape(text)}${share ? "" : '<small class="facts-internal">仅内部</small>'}</dd></div>`).join("")}</dl>
+            ${sources.size ? `<details class="facts-sources"><summary>查看依据 · ${sources.size}</summary>
+              ${[...sources].map(([url, label]) => `<a href="${escape(url)}" target="_blank" rel="noopener noreferrer" referrerpolicy="no-referrer">${escape(label)} ↗</a>`).join("")}</details>` : ""}
+            </section>`;
+        }).join("")}
+        ${missing.length ? `<p class="facts-gaps">暂无核实资料　${missing.map(escape).join("、")}</p>` : ""}
+      </details>`;
     }).join("");
-    const factMarkup = facts.map(([label, value]) =>
-      `<div class="outreach-background-item"><dt>${escape(label)}</dt><dd>${escape(value)}</dd></div>`).join("");
-    const settlingSupport = safeText(highlights.find(({ label, text }) => label === "薪酬与安家费" && /安家/.test(text))?.text);
-    return `<section class="outreach-stage outreach-background" id="section-background" aria-labelledby="background-title">
-      <div class="outreach-stage-heading"><div>
-        <p class="outreach-step">02 / 关联背景</p><h2 id="background-title">岗位背景速查</h2>
-        <p>共享档案随岗位展示；完整资料和原始来源在下方内部区。</p>
-      </div></div>
-      <details class="outreach-background-card" id="quick-platform" open><summary>医院与科室硬实力</summary>
-        <dl class="outreach-background-grid">${factMarkup || '<div class="outreach-empty">尚无可展示的指标。</div>'}</dl>
+    return `<section class="facts-archive" id="section-background" aria-labelledby="background-title">
+      <header class="facts-head">
+        <h2 id="background-title">${kind === "city" ? "城市客观百科档案" : "医院与城市客观百科档案"}</h2>
+        <div class="facts-actions">${button("copy-facts", "一键复制发送给专家", true)}
+          ${button("facts-docx", "导出 Word")}${button("facts-markdown", "导出 Markdown")}</div>
+      </header>
+      <nav aria-label="档案定位" class="facts-nav">
+        ${archive.modules.map(({ id }) => `<button type="button" data-anchor="${id}">${id === "quick-city" ? "城市资料" : "医院与科室"}</button>`).join("")}
+        ${withPhone ? '<button type="button" data-anchor="section-outreach">电话提纲</button><button type="button" data-anchor="section-maintenance">内部维护</button>' : ""}
+      </nav>
+      <details class="facts-preview"><summary>对外预览 · 不含内部项及来源链接</summary>
+        <p>${escape(archive.text || "当前没有可对外提供的内容。")}</p>
       </details>
-      <details class="outreach-background-card" id="quick-city" open><summary>城市与安居环境</summary>
-        <div class="outreach-background-grid">${cityMarkup || '<p class="outreach-empty">尚无可展示的城市资料。</p>'}</div>
-        <div class="outreach-background-note"><strong>安家费购买力</strong>
-          ${settlingSupport ? `<p>${escape(settlingSupport)}</p>` : "<p>暂无可展示的院方安家费口径。</p>"}
-          <p>按院方已确认金额与同口径住房成本对照。</p></div>
-      </details>
+      ${modules}
     </section>`;
   }
 

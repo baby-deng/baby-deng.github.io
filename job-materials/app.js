@@ -143,6 +143,12 @@ const CITY_PROVINCES = {
   "徐州": "江苏省",
   "无锡": "江苏省",
   "南通": "江苏省",
+  "海口": "海南省",
+  "哈尔滨": "黑龙江省",
+  "上海": "上海市",
+  "天津": "天津市",
+  "北京": "北京市",
+  "长沙": "湖南省",
 };
 
 const state = {
@@ -322,6 +328,7 @@ function saveData() {
   const workspace = activeWorkspace;
   if (!workspace?.ready) return;
   workspace.pending = clone(state.data);
+  if (workspace.atlas) workspace.pending.jobs = workspace.pending.jobs.map(withSharedFacts);
   setCloudStatus("正在保存", "connecting");
   clearTimeout(workspace.saveTimer);
   workspace.saveTimer = setTimeout(() => flushCloudSave(workspace), CLOUD_SAVE_DELAY);
@@ -349,6 +356,7 @@ async function bootstrapApp() {
     state.data = normalizeWorkspace(cloud.data);
     state.sourceJobs = Array.isArray(cloud.data?.sourceJobs) ? cloud.data.sourceJobs : [];
     state.directoryJobs = Array.isArray(cloud.data?.directoryJobs) ? cloud.data.directoryJobs : [];
+    workspace.atlas = cloud.data?.atlas || null;
     workspace.revision = Number(cloud.revision || 0);
     workspace.ready = true;
     setCloudStatus("云端已同步");
@@ -1014,6 +1022,7 @@ function renderMaterialsSourceDetail(id) {
     <h1>${escapeHTML(job.hospital)}｜${escapeHTML(job.role || "岗位待补")}</h1>
     <p>${escapeHTML([job.department, job.city, job.status].filter(Boolean).join(" · "))}</p>
     </div></div>
+    ${archiveView("source", id)}
     ${source ? `<section class="surface source-job-list">${renderSourceJobRow(source)}</section>`
       : '<section class="surface empty-state"><strong>本岗暂无已保存资料</strong><p>可以在左侧选择其他岗位。</p></section>'}`);
 }
@@ -1096,11 +1105,16 @@ function renderJobs() {
       <div>
         <p class="eyebrow">Job Materials</p>
         <h1>岗位资料库</h1>
-        <p>一个资料库保存所有岗位，每条资料都可以单独查看和继续编辑。</p>
+        <p>打开岗位查阅医院与城市档案，或按医院、城市独立查看。</p>
       </div>
       <button class="primary-button" type="button" data-action="new-job">＋ 新建岗位资料</button>
     </div>
 
+    <div class="facts-shortcuts">
+      <button class="quiet-button" type="button" data-action="go-organizations">医院科室 →</button>
+      <button class="quiet-button" type="button" data-action="go-cities">城市资料 →</button>
+      ${archiveHospitals().filter(row => row.facts.featured === true).map(({ name }) => `<button type="button" class="quiet-button" data-action="view-organization" data-id="${escapeHTML(name)}">样板档案 · ${escapeHTML(name)} →</button>`).join("")}
+    </div>
     <div class="library-toolbar">
       <input class="search-input" id="job-search" value="${escapeHTML(state.search)}" placeholder="搜索医院、科室或岗位">
       <select class="field-select" id="city-filter" aria-label="按城市筛选">
@@ -1741,6 +1755,104 @@ function selectedOutreachPresentation(job, selection = "") {
   return { ...generic, scripts: { ...expert.scripts, afterAdd: generic.scripts?.afterAdd || "" }, scriptIssues, expertSelected: true, phoneGenerated: false };
 }
 
+function archiveCities() {
+  return activeWorkspace?.atlas?.cities || [];
+}
+
+function archiveHospitals() {
+  return activeWorkspace?.atlas?.hospitals || [];
+}
+
+// Only the owner's profile with the same city or hospital can supply a shared
+// record. In particular a job moved in the editor cannot carry its old profile.
+function withSharedFacts(job) {
+  const sections = job.sections || {};
+  const city = { ...sections.city };
+  const platform = { ...sections.platform };
+  const atlas = activeWorkspace?.atlas;
+  if (atlas) {
+    const cityProfile = archiveCities().find(row => normalizeCityKey(row.name) === normalizeCityKey(job.city));
+    const hospital = archiveHospitals().find(row => row.name === job.organization);
+    delete city.encyclopedia;
+    delete platform.encyclopedia;
+    if (cityProfile) city.encyclopedia = cityProfile.facts;
+    if (hospital) platform.encyclopedia = hospital.facts;
+  }
+  return { ...job, sections: { ...sections, city, platform } };
+}
+
+function archiveSubject(kind, id) {
+  if (kind === "job") return state.data.jobs.find(row => row.id === id);
+  if (kind === "source") {
+    const row = materialsDirectoryCatalog().find(item => item.id === id);
+    if (row) return { city: row.city, organization: row.hospital, department: row.department, role: row.role };
+  }
+  if (kind === "city") {
+    const row = cityProfileJobs(id)[0];
+    const profile = archiveCities().find(item => normalizeCityKey(item.name) === normalizeCityKey(id));
+    if (row || profile) return { city: profile?.name || row.city, sections: { city: row?.sections?.city } };
+  }
+  if (kind === "organization") {
+    const profile = archiveHospitals().find(item => item.name === id);
+    const jobs = state.data.jobs.filter(row => row.organization === id);
+    if (jobs.length || profile) {
+      const platform = collectNonBlankProfile(jobs, SHARED_HOSPITAL_FIELDS);
+      return { organization: id, city: profile?.city || jobs[0]?.city, sections: { platform } };
+    }
+  }
+  return null;
+}
+
+function archiveView(kind, id) {
+  const subject = archiveSubject(kind, id);
+  const output = globalThis.JobMaterialsOutreach;
+  if (!subject || !output?.buildEncyclopedia) return "";
+  return globalThis.JobMaterialsDetailView?.renderBackground?.(
+    output.buildEncyclopedia(withSharedFacts(subject)), kind, id, kind === "job") || "";
+}
+
+async function outputArchive(action, kind, id) {
+  const subject = archiveSubject(kind, id);
+  if (!subject) return;
+  const job = withSharedFacts(subject);
+  const output = globalThis.JobMaterialsOutreach;
+  const { text, markdown, title } = output.buildEncyclopedia(job);
+  if (!text) return;
+  try {
+    if (action === "copy-facts") {
+      await navigator.clipboard.writeText(text);
+      return showToast("已复制对外档案，可粘贴发给专家");
+    }
+    const word = action === "facts-docx";
+    const blob = new Blob([word ? output.createEncyclopediaDocx(job) : markdown + "\n"],
+      { type: word ? output.DOCX_MIME : "text/markdown;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = title.replace(/[\\/:*?"<>|]/g, "_").slice(0, 96) + (word ? ".docx" : ".md");
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 30_000);
+  } catch {
+    showToast("操作未完成，请展开对外预览手动复制");
+  }
+}
+
+function renderStandaloneProfile(kind, id) {
+  const hospital = kind === "organization";
+  const subject = archiveSubject(kind, id);
+  if (!subject) return navigate(hospital ? "organizations" : "cities");
+  const related = hospital ? [] : archiveHospitals().filter(row => normalizeCityKey(row.city) === normalizeCityKey(id));
+  page(`<div class="detail-toolbar"><button class="quiet-button" type="button" data-action="${hospital ? "go-organizations" : "go-cities"}">← 返回${hospital ? "医院科室" : "城市资料"}</button></div>
+    <article class="job-document outreach-document">
+      <header class="document-hero job-brief-hero">
+        <p class="document-kicker">${hospital ? escapeHTML(subject.city) + " · 医院资料" : "城市资料"}</p>
+        <h1>${escapeHTML(id)}</h1>
+        ${related.map(row => `<button type="button" class="quiet-button" data-action="view-organization" data-id="${escapeHTML(row.name)}">${escapeHTML(row.name)} →</button>`).join("")}
+      </header>
+      ${archiveView(kind, id)}
+    </article>`);
+}
+
 function renderJobDetail(id, preserveEditorFocus = false) {
   const job = state.data.jobs.find((item) => item.id === id);
   if (!job) return navigate("jobs");
@@ -1773,16 +1885,11 @@ function renderJobDetail(id, preserveEditorFocus = false) {
         <div class="document-role">${escapeHTML([department && !String(role || "").includes(department) && department, role].filter(Boolean).join("｜"))}</div>
       </header>
       <div class="document-content outreach-stages materials-detail-grid">
+        ${archiveView("job", job.id)}
         <div class="materials-teleprompter">
           ${view?.renderRapidOutput(job, output, outreachExperts(job)) || '<p class="data-note">对外输出组件尚未加载，刷新页面后重试。</p>'}
         </div>
         <div class="materials-reference-column">
-          ${view?.renderBackground(job, {
-            safeText: (value) => globalThis.JobMaterialsOutreach?.outboundText(value) || "",
-            cityBrief: globalThis.JobMaterialsCityBrief,
-            province: cityProvince(job.city),
-            highlights: output.highlights,
-          }) || ""}
           <section class="outreach-stage outreach-maintenance" id="section-maintenance" aria-labelledby="maintenance-title">
             <div class="outreach-stage-heading">
               <div><p class="outreach-step">03 / 仅供内部使用</p><h2 id="maintenance-title">内部档案与 AI 维护</h2></div>
@@ -2128,7 +2235,7 @@ function insightPanel(label, text) {
 function renderCityDetail(city) {
   const canonicalCity = canonicalCityLabel(city);
   const jobs = cityProfileJobs(canonicalCity);
-  if (!jobs.length) return navigate("cities");
+  if (!jobs.length) return renderStandaloneProfile("city", canonicalCity);
   const representative = jobs[0];
   const cityProfile = representative.sections?.city || {};
   const { talkTrack, groups, followups } = globalThis.JobMaterialsCityBrief.getCityConversationProfile(cityProfile, {
@@ -2153,6 +2260,7 @@ function renderCityDetail(city) {
     <article class="surface reference-document city-conversation">
       <header class="reference-hero city-conversation-hero">
         <p class="document-kicker">城市资料</p><h1>${escapeHTML(canonicalCity)}</h1>
+        ${archiveView("city", canonicalCity)}
         <section class="city-talktrack" aria-labelledby="city-talktrack-title">
           <h2 id="city-talktrack-title">3句话极简口播版</h2>
           <ol>${talkTrack.map((line) => `<li>${escapeHTML(line)}</li>`).join("")}</ol>
@@ -2228,7 +2336,7 @@ function hospitalScaleComparison(organization, description) {
 
 function renderOrganizationDetail(organization) {
   const jobs = state.data.jobs.filter((job) => job.organization === organization);
-  if (!jobs.length) return navigate("organizations");
+  if (!jobs.length) return renderStandaloneProfile("organization", organization);
   const field = (name) => firstAvailable(jobs, `sections.platform.${name}`);
   const departmentNames = [...new Set(jobs.map((job) => job.department).filter(Boolean))];
   const hospitalFacts = [
@@ -2257,6 +2365,7 @@ function renderOrganizationDetail(organization) {
     subtitle: field("hospitalSummary"),
     metrics: [["医院等级", field("grade")], ["核定床位", field("beds")], ["同城体量", organization === "宁波市医疗中心李惠利医院" ? "综合三甲前二" : field("bedRank")], ["院区布局", organization === "宁波市医疗中心李惠利医院" ? "双院区" : field("campuses")]],
     sections: [
+      { title: "医院与城市", content: archiveView("organization", organization) },
       { title: "医院概况", content: `<div class="fact-grid">${hospitalFacts.map(([label, value]) => factItem(label, value)).join("")}</div>` },
       { title: "院区区位与交通", content: hospitalLocationComparison(organization, field) },
       { title: "床位体量对比", content: hospitalScaleComparison(organization, field("scaleComparison")) },
@@ -2305,6 +2414,9 @@ function renderCities() {
     jobs.push(job);
     cityGroups.set(city, jobs);
   });
+  for (const { name } of archiveCities()) {
+    if (![...cityGroups.keys()].some(key => normalizeCityKey(key) === normalizeCityKey(name))) cityGroups.set(name, []);
+  }
   const provinceGroups = new Map();
   [...cityGroups.entries()]
     .sort(([left], [right]) => left.localeCompare(right, "zh-CN"))
@@ -2328,6 +2440,7 @@ function renderCities() {
 
 function renderOrganizations() {
   const grouped = new Map();
+  for (const { name } of archiveHospitals()) grouped.set(name, []);
   state.data.jobs.forEach((job) => {
     if (!grouped.has(job.organization)) grouped.set(job.organization, []);
     grouped.get(job.organization).push(job);
@@ -2865,6 +2978,7 @@ document.addEventListener("click", (event) => {
     state.editorSection = "city";
     return navigate("edit/new");
   }
+  if (["copy-facts", "facts-docx", "facts-markdown"].includes(action)) return outputArchive(action, section, id);
   if (action === "copy-job") {
     const job = state.data.jobs.find((item) => item.id === id);
     if (job) copyJob(job);
