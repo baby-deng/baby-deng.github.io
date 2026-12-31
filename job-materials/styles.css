@@ -1289,3 +1289,26 @@ button, input, textarea, select, time { font-variant-numeric: tabular-nums; }
 @media print {
   .dxy-global-header { display: none; }
 }
+
+
+/* Keep all four destinations reachable on narrow screens. */
+@media (min-width: 861px) and (max-width: 1140px) {
+  .dxy-global-header { grid-template-columns: minmax(166px, 1fr) auto minmax(235px, 1.4fr); column-gap: 8px; padding-inline: 12px; }
+  .dxy-global-header .dxy-global-nav :is(a, button) { padding-inline: 8px; }
+  .dxy-global-header .dxy-global-tools { gap: 4px; }
+}
+@media (max-width: 420px) {
+  .dxy-global-header .dxy-global-nav, .dxy-global-header .dxy-global-nav [role="tablist"] { gap: 2px; }
+  .dxy-global-header .dxy-global-nav :is(a, button) { padding-inline: 3px; }
+}
+@media (max-width: 360px) {
+  .dxy-global-header .dxy-global-nav :is(a, button) { font-size: 11px; padding-inline: 2px; }
+}
+@media (max-width: 389px), (min-width: 521px) and (max-width: 610px) {
+  .dxy-global-header .dxy-global-brand strong { display: none; }
+}
+@media (max-width: 860px) {
+  .dxy-global-header .dxy-global-brand { max-width: 100%; overflow: hidden; }
+  .dxy-global-header .dxy-global-brand > :last-child { min-width: 0; }
+  .dxy-global-header .dxy-global-brand strong { overflow: hidden; text-overflow: ellipsis; }
+}
